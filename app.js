@@ -401,6 +401,10 @@ refresh();
 
 let supabaseAuthClient = null;
 const AUTHENTICATION_DISABLED = false;
+const DEFAULT_SUPABASE_CONFIG = {
+  supabaseUrl: "https://lzntgformxrfvcysmhdl.supabase.co",
+  supabaseAnonKey: "sb_publishable_kxoQRKnx2BXXQh8wuH0B3A_gRqfwAob"
+};
 function showLoginScreen(message = "") {
   $("#app-shell").classList.add("hidden");
   $("#login-screen").classList.remove("hidden");
@@ -433,12 +437,16 @@ async function initializeAuthentication() {
     if (!window.supabase || typeof window.supabase.createClient !== "function") {
       throw new Error("Não foi possível carregar o cliente de autenticação. Verifique sua conexão e tente recarregar a página.");
     }
-    const response = await fetch("/api/supabase-config", { cache: "no-store" });
     let config;
-    try { config = await response.json(); }
-    catch { throw new Error("Não foi possível carregar a configuração do Supabase. Verifique a função de configuração no Cloudflare Pages."); }
-    if (!response.ok) throw new Error(config.error || "Não foi possível carregar a configuração do Supabase.");
-    if (!config.supabaseUrl || !config.supabaseAnonKey) throw new Error("A configuração do Supabase está incompleta no Cloudflare Pages.");
+    try {
+      const response = await fetch("/api/supabase-config", { cache: "no-store" });
+      let endpointConfig = null;
+      try { endpointConfig = await response.json(); } catch {}
+      if (response.ok && endpointConfig && endpointConfig.supabaseUrl && endpointConfig.supabaseAnonKey) {
+        config = endpointConfig;
+      }
+    } catch {}
+    if (!config) config = DEFAULT_SUPABASE_CONFIG;
     supabaseAuthClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
     const { data, error } = await supabaseAuthClient.auth.getSession();
     if (error) throw error;

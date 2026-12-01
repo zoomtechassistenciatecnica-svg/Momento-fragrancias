@@ -1,6 +1,6 @@
 export async function onRequestGet({ env }) {
-  const supabaseUrl = env.SUPABASE_URL;
-  const supabaseAnonKey = env.SUPABASE_ANON_KEY;
+  const supabaseUrl = env.SUPABASE_URL || "https://lzntgformxrfvcysmhdl.supabase.co";
+  const supabaseAnonKey = env.SUPABASE_ANON_KEY || "sb_publishable_kxoQRKnx2BXXQh8wuH0B3A_gRqfwAob";
 
   if (!supabaseUrl || !supabaseAnonKey) {
     return new Response(JSON.stringify({
