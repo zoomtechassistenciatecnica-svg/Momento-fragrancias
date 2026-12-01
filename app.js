@@ -21,6 +21,36 @@ let editingKitId = null;
 let toastTimer;
 let productPreviewUrl = null;
 const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+const titleCase = value => String(value)
+  .trim()
+  .toLocaleLowerCase("pt-BR")
+  .replace(/\b\p{L}/gu, letter => letter.toLocaleUpperCase("pt-BR"));
+const formatMoneyInput = value => {
+  const cents = Math.round((Number(value) || 0) * 100);
+  return new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
+};
+const parseMoneyInput = value => {
+  const normalized = String(value).replace(/[^\d,-]/g, "").replace(/\./g, "").replace(",", ".");
+  return Number(normalized);
+};
+const setupTextAndMoneyFormatting = form => {
+  form.querySelectorAll('input[name="name"], input[name="customer"], #kit-name, #field-name, #custom-name').forEach(input => {
+    input.addEventListener("blur", () => { input.value = titleCase(input.value); });
+  });
+  form.querySelectorAll('input[name="price"], #field-price, #custom-price').forEach(input => {
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.placeholder = "0,00";
+    input.addEventListener("input", () => {
+      const digits = input.value.replace(/\D/g, "");
+      if (!digits) {
+        input.value = "";
+        return;
+      }
+      input.value = formatMoneyInput(Number(digits) / 100);
+    });
+  });
+};
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const dateLabel = value => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(".", "");
 const todayKey = date => new Date(date).toLocaleDateString("sv-SE");
@@ -123,6 +153,7 @@ function openModal({ eyebrow, title, content, onSubmit, submitText = "Salvar" })
   $("#modal-title").textContent = title;
   $("#modal-content").innerHTML = `<form id="modal-form">${content}<div class="modal-actions"><button type="button" class="button button-light" id="cancel-modal">Cancelar</button><button type="submit" class="button button-dark">${submitText}</button></div></form>`;
   $("#modal-backdrop").classList.remove("hidden");
+  setupTextAndMoneyFormatting($("#modal-form"));
   $("#cancel-modal").addEventListener("click", closeModal);
   $("#modal-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -178,9 +209,9 @@ function productForm(product = {}) {
   openModal({
     eyebrow: product.id ? "ATUALIZE SEU CATÁLOGO" : "NOVO CADASTRO",
     title: product.id ? "Editar produto" : "Cadastrar produto",
-    content: `<div class="form-grid"><div class="form-field full"><label for="field-name">Nome do produto *</label><input id="field-name" name="name" required maxlength="70" placeholder="Ex.: Perfume floral" value="${escapeHtml(product.name || "")}"></div><div class="form-field full"><label for="field-image">Foto do produto</label><div class="product-photo-field"><div class="product-photo-preview" id="product-photo-preview">${product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : '<span>◇</span>'}</div><div class="product-photo-controls"><input id="field-image" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG ou WEBP · até 8 MB</small>${product.image ? '<label class="remove-photo"><input name="remove-image" type="checkbox"> Remover foto atual</label>' : ""}</div></div></div><div class="form-field"><label for="field-category">Categoria *</label><select id="field-category" name="category" required>${categories.map(category => `<option ${product.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div><div class="form-field"><label for="field-sku">Código / SKU</label><input id="field-sku" name="sku" maxlength="24" placeholder="Ex.: PER-001" value="${escapeHtml(product.sku || "")}"></div><div class="form-field"><label for="field-price">Preço de venda (R$) *</label><input id="field-price" name="price" type="number" min="0.01" step="0.01" required placeholder="0,00" value="${product.price ?? ""}"></div><div class="form-field"><label for="field-stock">Quantidade em estoque *</label><input id="field-stock" name="stock" type="number" min="0" step="1" required placeholder="0" value="${product.stock ?? ""}"></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="field-name">Nome do produto *</label><input id="field-name" name="name" required maxlength="70" placeholder="Ex.: Perfume floral" value="${escapeHtml(product.name || "")}"></div><div class="form-field full"><label for="field-image">Foto do produto</label><div class="product-photo-field"><div class="product-photo-preview" id="product-photo-preview">${product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : '<span>◇</span>'}</div><div class="product-photo-controls"><input id="field-image" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG ou WEBP · até 8 MB</small>${product.image ? '<label class="remove-photo"><input name="remove-image" type="checkbox"> Remover foto atual</label>' : ""}</div></div></div><div class="form-field"><label for="field-category">Categoria *</label><select id="field-category" name="category" required>${categories.map(category => `<option ${product.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div><div class="form-field"><label for="field-sku">Código / SKU</label><input id="field-sku" name="sku" maxlength="24" placeholder="Ex.: PER-001" value="${escapeHtml(product.sku || "")}"></div><div class="form-field"><label for="field-price">Preço de venda (R$) *</label><input id="field-price" name="price" type="text" inputmode="decimal" required placeholder="0,00" value="${product.price != null ? formatMoneyInput(product.price) : ""}"></div><div class="form-field"><label for="field-stock">Quantidade em estoque *</label><input id="field-stock" name="stock" type="number" min="0" step="1" required placeholder="0" value="${product.stock ?? ""}"></div></div>`,
     onSubmit: async form => {
-      const name = String(form.get("name")).trim(), price = Number(form.get("price")), stock = Number(form.get("stock"));
+      const name = titleCase(form.get("name")), price = parseMoneyInput(form.get("price")), stock = Number(form.get("stock"));
       if (!name || !Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0) return showToast("Confira o nome, o preço e a quantidade informados.");
       const selectedImage = form.get("image");
       const image = selectedImage instanceof File && selectedImage.size > 0
@@ -218,7 +249,7 @@ function kitForm(kit = {}) {
     submitText: kit.id ? "Salvar alterações" : "Criar kit",
     content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit presente especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit *</label><input id="kit-sku" name="sku" required maxlength="32" placeholder="Ex.: KIT-001" value="${escapeHtml(kit.sku || "")}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos do kit *</label><div class="kit-options">${options}</div></div></div>`,
     onSubmit: form => {
-      const name = String(form.get("name")).trim(), sku = String(form.get("sku")).trim().toLocaleUpperCase("pt-BR");
+      const name = titleCase(form.get("name")), sku = String(form.get("sku")).trim().toLocaleUpperCase("pt-BR");
       const selected = form.getAll("kit-product").map(productId => ({ productId, quantity: Number(form.get(`qty-${productId}`)) }));
       if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1)) return showToast("Informe o nome, o código e ao menos um produto com quantidade válida.");
       const duplicateCode = [...state.products, ...state.kits.filter(item => item.id !== editingKitId)]
@@ -300,7 +331,7 @@ function finishSale() {
     submitText: "Confirmar venda",
     content: `<div class="form-grid"><div class="form-field full"><label for="customer-name">Nome do cliente (opcional)</label><input id="customer-name" name="customer" maxlength="60" placeholder="Ex.: Maria Silva"></div><div class="form-field full"><label for="payment-method">Forma de pagamento *</label><select id="payment-method" name="payment" required>${paymentOptions.map(option => `<option>${option}</option>`).join("")}</select></div><div class="form-field full"><label>Total do pedido</label><strong style="font:600 24px var(--display);padding:4px 0">${money(total)}</strong></div></div>`,
     onSubmit: form => {
-      const customer = String(form.get("customer")).trim() || "Venda balcão", payment = String(form.get("payment"));
+      const customer = titleCase(form.get("customer")) || "Venda Balcão", payment = String(form.get("payment"));
       const items = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price }));
       cart.forEach(item => {
         if (item.kind === "product") productById(item.id).stock -= item.quantity;
@@ -323,9 +354,9 @@ function addCustomItem() {
   openModal({
     eyebrow: "VENDA AVULSA",
     title: "Adicionar item avulso",
-    content: `<div class="form-grid"><div class="form-field full"><label for="custom-name">Nome do item *</label><input id="custom-name" name="name" required maxlength="70" placeholder="Ex.: Produto especial"></div><div class="form-field full"><label for="custom-price">Preço (R$) *</label><input id="custom-price" name="price" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="form-field full"><label for="custom-quantity">Quantidade *</label><input id="custom-quantity" name="quantity" type="number" min="1" step="1" required value="1"></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="custom-name">Nome do item *</label><input id="custom-name" name="name" required maxlength="70" placeholder="Ex.: Produto especial"></div><div class="form-field full"><label for="custom-price">Preço (R$) *</label><input id="custom-price" name="price" type="text" inputmode="decimal" required placeholder="0,00"></div><div class="form-field full"><label for="custom-quantity">Quantidade *</label><input id="custom-quantity" name="quantity" type="number" min="1" step="1" required value="1"></div></div>`,
     onSubmit: form => {
-      const name = String(form.get("name")).trim(), price = Number(form.get("price")), quantity = Number(form.get("quantity"));
+      const name = titleCase(form.get("name")), price = parseMoneyInput(form.get("price")), quantity = Number(form.get("quantity"));
       if (!name || !Number.isFinite(price) || price <= 0 || !Number.isInteger(quantity) || quantity < 1) return showToast("Confira o nome, o preço e a quantidade informados.");
       const key = `custom:${crypto.randomUUID()}`;
       cart.push({ key, kind: "custom", id: key, name, price, emoji: "◇", quantity });
@@ -411,7 +442,7 @@ async function showAuthenticatedApp(session) {
   if (AUTHENTICATION_DISABLED) $("#logout-button").classList.add("hidden");
   const user = session.user || {}, email = user.email || "";
   const displayName = user.user_metadata && user.user_metadata.full_name ? user.user_metadata.full_name : email || "Minha conta";
-  $("#user-name").textContent = displayName;
+  $("#user-name").textContent = user.user_metadata && user.user_metadata.full_name ? titleCase(displayName) : displayName;
   $("#user-avatar").textContent = (displayName.trim().charAt(0) || "M").toLocaleUpperCase("pt-BR");
   await loadDatabaseState();
 }
@@ -444,7 +475,7 @@ async function loadDatabaseState() {
     }
     state.products = (productsResult.data || []).map(row => ({
       id: row.id,
-      name: row.name,
+      name: titleCase(row.name),
       category: row.category,
       sku: row.sku || "",
       price: Number(row.price),
@@ -459,7 +490,7 @@ async function loadDatabaseState() {
     }
     state.kits = (kitsResult.data || []).map(row => ({
       id: row.id,
-      name: row.name,
+      name: titleCase(row.name),
       sku: row.sku,
       price: Number(row.price),
       items: kitItemsByKit.get(row.id) || []
@@ -467,10 +498,10 @@ async function loadDatabaseState() {
     state.sales = (salesResult.data || []).map(row => ({
       id: row.id,
       date: row.sale_date,
-      customer: row.customer,
+      customer: titleCase(row.customer),
       payment: row.payment,
       total: Number(row.total),
-      items: row.items || []
+      items: (row.items || []).map(item => ({ ...item, name: titleCase(item.name) }))
     }));
     databaseReady = true;
     refresh();
