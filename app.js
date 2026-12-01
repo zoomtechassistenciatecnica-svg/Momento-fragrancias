@@ -1,22 +1,15 @@
 const STORAGE_KEY = "essenza-store-v1";
 const categories = ["Perfumes", "Maquiagem", "Sabonetes", "Cuidados", "Acessórios", "Outros"];
 const demoData = {
-  products: [
-    { id: "p1", name: "Essência Floral", category: "Perfumes", price: 89.9, stock: 8, sku: "PER-001", emoji: "♧" },
-    { id: "p2", name: "Batom Rosé", category: "Maquiagem", price: 39.9, stock: 12, sku: "MAQ-001", emoji: "◉" },
-    { id: "p3", name: "Sabonete de Lavanda", category: "Sabonetes", price: 18.5, stock: 3, sku: "SAB-001", emoji: "✿" },
-    { id: "p4", name: "Hidratante de Baunilha", category: "Cuidados", price: 54.9, stock: 6, sku: "CUI-001", emoji: "❋" },
-    { id: "p5", name: "Óleo Corporal", category: "Cuidados", price: 47, stock: 2, sku: "CUI-002", emoji: "◌" },
-    { id: "p6", name: "Gloss Cristal", category: "Maquiagem", price: 29.9, stock: 10, sku: "MAQ-002", emoji: "✧" }
-  ],
-  kits: [{ id: "k1", name: "Autocuidado Floral", sku: "KIT-001", price: 119.9, items: [{ productId: "p1", quantity: 1 }, { productId: "p3", quantity: 1 }, { productId: "p4", quantity: 1 }] }],
+  products: [],
+  kits: [],
   sales: []
 };
 let state;
 try {
   const saved = localStorage.getItem(STORAGE_KEY);
-  state = saved ? JSON.parse(saved) : structuredClone(demoData);
-  if (!state || !Array.isArray(state.products) || !Array.isArray(state.kits) || !Array.isArray(state.sales)) throw new Error("Dados da loja inválidos");
+  state = { products: [], kits: [], sales: [] };
+  localStorage.removeItem(STORAGE_KEY);
 } catch (error) {
   console.error("Não foi possível carregar os dados da loja:", error);
   state = structuredClone(demoData);
@@ -32,8 +25,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&
 const dateLabel = value => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(".", "");
 const todayKey = date => new Date(date).toLocaleDateString("sv-SE");
 const save = () => {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-  catch (error) { console.error("Não foi possível salvar os dados da loja:", error); showToast("Não foi possível salvar. Verifique o espaço disponível no navegador."); }
+  void syncDatabaseState();
 };
 let generatedKitCode = 1;
 let kitsMigrated = false;
@@ -405,6 +397,7 @@ const DEFAULT_SUPABASE_CONFIG = {
   supabaseUrl: "https://lzntgformxrfvcysmhdl.supabase.co",
   supabaseAnonKey: "sb_publishable_kxoQRKnx2BXXQh8wuH0B3A_gRqfwAob"
 };
+let databaseReady = false;
 function showLoginScreen(message = "") {
   $("#app-shell").classList.add("hidden");
   $("#login-screen").classList.remove("hidden");
@@ -412,7 +405,7 @@ function showLoginScreen(message = "") {
   $("#login-error").classList.toggle("hidden", !message);
   $("#login-submit").disabled = !supabaseAuthClient;
 }
-function showAuthenticatedApp(session) {
+async function showAuthenticatedApp(session) {
   $("#login-screen").classList.add("hidden");
   $("#app-shell").classList.remove("hidden");
   if (AUTHENTICATION_DISABLED) $("#logout-button").classList.add("hidden");
@@ -420,6 +413,7 @@ function showAuthenticatedApp(session) {
   const displayName = user.user_metadata && user.user_metadata.full_name ? user.user_metadata.full_name : email || "Minha conta";
   $("#user-name").textContent = displayName;
   $("#user-avatar").textContent = (displayName.trim().charAt(0) || "M").toLocaleUpperCase("pt-BR");
+  await loadDatabaseState();
 }
 function authErrorMessage(error) {
   const message = error && error.message ? error.message : "";
@@ -427,6 +421,131 @@ function authErrorMessage(error) {
   if (/email not confirmed/i.test(message)) return "Confirme seu e-mail antes de entrar.";
   if (/failed to fetch|networkerror/i.test(message)) return "Não foi possível conectar ao Supabase. Verifique sua conexão e tente novamente.";
   return message || "Não foi possível entrar. Tente novamente.";
+}
+async function getDatabaseUser() {
+  if (!supabaseAuthClient) throw new Error("O Supabase não está conectado.");
+  const { data, error } = await supabaseAuthClient.auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error("Sua sessão expirou. Entre novamente.");
+  return data.user;
+}
+async function loadDatabaseState() {
+  if (!supabaseAuthClient) return;
+  try {
+    const user = await getDatabaseUser();
+    const [productsResult, kitsResult, kitItemsResult, salesResult] = await Promise.all([
+      supabaseAuthClient.from("products").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
+      supabaseAuthClient.from("kits").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
+      supabaseAuthClient.from("kit_items").select("kit_id,product_id,quantity"),
+      supabaseAuthClient.from("sales").select("*").eq("user_id", user.id).order("sale_date", { ascending: false })
+    ]);
+    for (const result of [productsResult, kitsResult, kitItemsResult, salesResult]) {
+      if (result.error) throw result.error;
+    }
+    state.products = (productsResult.data || []).map(row => ({
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      sku: row.sku || "",
+      price: Number(row.price),
+      stock: Number(row.stock),
+      image: row.image || "",
+      emoji: row.emoji || ""
+    }));
+    const kitItemsByKit = new Map();
+    for (const row of kitItemsResult.data || []) {
+      if (!kitItemsByKit.has(row.kit_id)) kitItemsByKit.set(row.kit_id, []);
+      kitItemsByKit.get(row.kit_id).push({ productId: row.product_id, quantity: Number(row.quantity) });
+    }
+    state.kits = (kitsResult.data || []).map(row => ({
+      id: row.id,
+      name: row.name,
+      sku: row.sku,
+      price: Number(row.price),
+      items: kitItemsByKit.get(row.id) || []
+    }));
+    state.sales = (salesResult.data || []).map(row => ({
+      id: row.id,
+      date: row.sale_date,
+      customer: row.customer,
+      payment: row.payment,
+      total: Number(row.total),
+      items: row.items || []
+    }));
+    databaseReady = true;
+    refresh();
+  } catch (error) {
+    databaseReady = false;
+    console.error("Não foi possível carregar os dados do Supabase:", error);
+    showToast("Banco de dados ainda não disponível. Execute a migração no Supabase.");
+  }
+}
+async function syncDatabaseState() {
+  if (!supabaseAuthClient) return;
+  try {
+    const user = await getDatabaseUser();
+    const kitIdsResult = await supabaseAuthClient.from("kits").select("id").eq("user_id", user.id);
+    if (kitIdsResult.error) throw kitIdsResult.error;
+    const kitIds = (kitIdsResult.data || []).map(row => row.id);
+    if (kitIds.length) {
+      const deleteKitItems = await supabaseAuthClient.from("kit_items").delete().in("kit_id", kitIds);
+      if (deleteKitItems.error) throw deleteKitItems.error;
+    }
+    for (const table of ["sales", "kits", "products"]) {
+      const result = await supabaseAuthClient.from(table).delete().eq("user_id", user.id);
+      if (result.error) throw result.error;
+    }
+    if (state.products.length) {
+      const result = await supabaseAuthClient.from("products").insert(state.products.map(product => ({
+        id: product.id,
+        user_id: user.id,
+        name: product.name,
+        category: product.category,
+        sku: product.sku || "",
+        price: product.price,
+        stock: product.stock,
+        image: product.image || "",
+        emoji: product.emoji || ""
+      })));
+      if (result.error) throw result.error;
+    }
+    if (state.kits.length) {
+      const result = await supabaseAuthClient.from("kits").insert(state.kits.map(kit => ({
+        id: kit.id,
+        user_id: user.id,
+        name: kit.name,
+        sku: kit.sku,
+        price: kit.price
+      })));
+      if (result.error) throw result.error;
+      const kitItems = state.kits.flatMap(kit => kit.items.map(item => ({
+        kit_id: kit.id,
+        product_id: item.productId,
+        quantity: item.quantity
+      })));
+      if (kitItems.length) {
+        const kitItemsResult = await supabaseAuthClient.from("kit_items").insert(kitItems);
+        if (kitItemsResult.error) throw kitItemsResult.error;
+      }
+    }
+    if (state.sales.length) {
+      const result = await supabaseAuthClient.from("sales").insert(state.sales.map(sale => ({
+        id: sale.id,
+        user_id: user.id,
+        sale_date: sale.date,
+        customer: sale.customer,
+        payment: sale.payment,
+        total: sale.total,
+        items: sale.items
+      })));
+      if (result.error) throw result.error;
+    }
+    databaseReady = true;
+  } catch (error) {
+    databaseReady = false;
+    console.error("Não foi possível salvar no Supabase:", error);
+    showToast("Não foi possível salvar no banco de dados.");
+  }
 }
 async function initializeAuthentication() {
   if (AUTHENTICATION_DISABLED) {
@@ -451,10 +570,10 @@ async function initializeAuthentication() {
     const { data, error } = await supabaseAuthClient.auth.getSession();
     if (error) throw error;
     supabaseAuthClient.auth.onAuthStateChange((event, session) => {
-      if (session) showAuthenticatedApp(session);
+      if (session) void showAuthenticatedApp(session);
       else if (event === "SIGNED_OUT" || event === "INITIAL_SESSION") showLoginScreen();
     });
-    if (data.session) showAuthenticatedApp(data.session);
+    if (data.session) await showAuthenticatedApp(data.session);
     else showLoginScreen();
     $("#login-submit").disabled = false;
   } catch (error) {
