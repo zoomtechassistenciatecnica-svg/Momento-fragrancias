@@ -1,0 +1,490 @@
+const STORAGE_KEY = "essenza-store-v1";
+const categories = ["Perfumes", "Maquiagem", "Sabonetes", "Cuidados", "Acessórios", "Outros"];
+const demoData = {
+  products: [
+    { id: "p1", name: "Essência Floral", category: "Perfumes", price: 89.9, stock: 8, sku: "PER-001", emoji: "♧" },
+    { id: "p2", name: "Batom Rosé", category: "Maquiagem", price: 39.9, stock: 12, sku: "MAQ-001", emoji: "◉" },
+    { id: "p3", name: "Sabonete de Lavanda", category: "Sabonetes", price: 18.5, stock: 3, sku: "SAB-001", emoji: "✿" },
+    { id: "p4", name: "Hidratante de Baunilha", category: "Cuidados", price: 54.9, stock: 6, sku: "CUI-001", emoji: "❋" },
+    { id: "p5", name: "Óleo Corporal", category: "Cuidados", price: 47, stock: 2, sku: "CUI-002", emoji: "◌" },
+    { id: "p6", name: "Gloss Cristal", category: "Maquiagem", price: 29.9, stock: 10, sku: "MAQ-002", emoji: "✧" }
+  ],
+  kits: [{ id: "k1", name: "Autocuidado Floral", sku: "KIT-001", price: 119.9, items: [{ productId: "p1", quantity: 1 }, { productId: "p3", quantity: 1 }, { productId: "p4", quantity: 1 }] }],
+  sales: []
+};
+let state;
+try {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  state = saved ? JSON.parse(saved) : structuredClone(demoData);
+  if (!state || !Array.isArray(state.products) || !Array.isArray(state.kits) || !Array.isArray(state.sales)) throw new Error("Dados da loja inválidos");
+} catch (error) {
+  console.error("Não foi possível carregar os dados da loja:", error);
+  state = structuredClone(demoData);
+}
+let cart = [];
+let currentCategory = "Todos";
+let editingProductId = null;
+let editingKitId = null;
+let toastTimer;
+let productPreviewUrl = null;
+const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const dateLabel = value => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value)).replace(".", "");
+const todayKey = date => new Date(date).toLocaleDateString("sv-SE");
+const save = () => {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  catch (error) { console.error("Não foi possível salvar os dados da loja:", error); showToast("Não foi possível salvar. Verifique o espaço disponível no navegador."); }
+};
+let generatedKitCode = 1;
+let kitsMigrated = false;
+state.kits.forEach(kit => {
+  if (String(kit.sku || "").trim()) return;
+  let sku;
+  do { sku = `KIT-${String(generatedKitCode++).padStart(3, "0")}`; }
+  while ([...state.products, ...state.kits].some(item => String(item.sku || "").trim().toLocaleUpperCase("pt-BR") === sku));
+  kit.sku = sku;
+  kitsMigrated = true;
+});
+if (kitsMigrated) save();
+const productById = id => state.products.find(product => product.id === id);
+const kitItems = kit => kit.items.map(item => ({ ...item, product: productById(item.productId) })).filter(item => item.product);
+const iconFor = category => ({ Perfumes: "♧", Maquiagem: "◉", Sabonetes: "✿", Cuidados: "❋", Acessórios: "✧", Outros: "◇" })[category] || "◇";
+const $ = selector => document.querySelector(selector);
+
+function showToast(message) {
+  const toast = $("#toast"); toast.textContent = message; toast.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+function setView(name) {
+  document.querySelectorAll(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
+  document.querySelectorAll(".nav-link").forEach(link => link.classList.toggle("active", link.dataset.view === name));
+  $("#breadcrumb-current").textContent = ({ dashboard: "Visão geral", products: "Produtos", kits: "Kits", pos: "Ponto de venda" })[name];
+  if (name === "pos") renderPos();
+}
+function renderDashboard() {
+  const now = new Date(), today = todayKey(now), monthPrefix = today.slice(0, 7);
+  $("#dashboard-date").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(now).toLocaleUpperCase("pt-BR");
+  const todaysSales = state.sales.filter(sale => todayKey(sale.date) === today);
+  const monthlySales = state.sales.filter(sale => todayKey(sale.date).slice(0, 7) === monthPrefix);
+  $("#today-sales").textContent = money(todaysSales.reduce((sum, sale) => sum + sale.total, 0));
+  $("#month-sales").textContent = money(monthlySales.reduce((sum, sale) => sum + sale.total, 0));
+  $("#month-order-count").textContent = `${monthlySales.length} ${monthlySales.length === 1 ? "venda" : "vendas"}`;
+  $("#total-products").textContent = state.products.length;
+  const low = state.products.filter(product => product.stock <= 3);
+  $("#low-stock-count").textContent = low.length;
+  $("#total-kits").textContent = state.kits.length;
+  $("#product-count").textContent = state.products.length;
+  $("#kit-count").textContent = state.kits.length;
+  $("#today-label").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "numeric", month: "short" }).format(now).replace(".", "");
+  const recent = [...state.sales].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+  $("#recent-sales").innerHTML = recent.length ? recent.map(sale => `<div class="sale-row"><span class="sale-avatar">${escapeHtml((sale.customer || "V").slice(0, 1).toUpperCase())}</span><div><div class="sale-name">${escapeHtml(sale.customer || "Venda balcão")}</div><div class="sale-meta">${escapeHtml(dateLabel(sale.date))} · ${sale.items.length} ${sale.items.length === 1 ? "item" : "itens"}</div></div><strong class="sale-amount">${money(sale.total)}</strong><span class="sale-status">Concluída</span></div>`).join("") : '<div class="recent-empty">Suas vendas finalizadas vão aparecer aqui.</div>';
+  $("#stock-badge").textContent = `${low.length} ${low.length === 1 ? "item" : "itens"}`;
+  $("#low-stock-list").innerHTML = low.length ? low.slice(0, 5).map(product => `<div class="stock-row"><i class="stock-dot"></i><div><div class="stock-name">${escapeHtml(product.name)}</div><div class="stock-category">${escapeHtml(product.category)}</div></div><strong class="stock-qty">${product.stock} un.</strong></div>`).join("") : '<div class="stock-empty">Tudo certo! Nenhum produto com estoque baixo.</div>';
+}
+function renderProducts() {
+  const search = $("#product-search").value.trim().toLocaleLowerCase("pt-BR"), category = $("#category-filter").value;
+  const products = state.products.filter(product => (!category || product.category === category) && `${product.name} ${product.category} ${product.sku}`.toLocaleLowerCase("pt-BR").includes(search));
+  $("#catalog-total").textContent = `${products.length} ${products.length === 1 ? "produto" : "produtos"}`;
+  $("#products-table").innerHTML = products.map((product, index) => `<tr><td><div class="product-cell"><span class="product-thumb" data-tone="${index % 4}">${product.image ? `<img src="${escapeHtml(product.image)}" alt="">` : escapeHtml(product.emoji || iconFor(product.category))}</span>${escapeHtml(product.name)}</div></td><td><span class="category-pill">${escapeHtml(product.category)}</span></td><td class="price-cell">${money(product.price)}</td><td><span class="stock-pill ${product.stock <= 3 ? "low" : "ok"}">${product.stock} un.</span></td><td><div class="row-actions"><button class="icon-button" data-edit-product="${escapeHtml(product.id)}" title="Editar produto">✎</button><button class="icon-button danger" data-delete-product="${escapeHtml(product.id)}" title="Excluir produto">×</button></div></td></tr>`).join("");
+  $("#products-empty").classList.toggle("hidden", products.length > 0);
+  $("#products-table").closest("table").classList.toggle("hidden", products.length === 0);
+  const filter = $("#category-filter"), current = filter.value;
+  const availableCategories = [...new Set(state.products.map(product => product.category))];
+  filter.innerHTML = '<option value="">Todas as categorias</option>' + availableCategories.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join("");
+  filter.value = availableCategories.includes(current) ? current : "";
+}
+function renderKits() {
+  $("#kit-count").textContent = state.kits.length;
+  $("#kits-empty").classList.toggle("hidden", state.kits.length > 0);
+  $("#kits-grid").classList.toggle("hidden", state.kits.length === 0);
+  $("#kits-grid").innerHTML = state.kits.map((kit, index) => {
+    const items = kitItems(kit), emojis = items.slice(0, 3).map(item => `<span class="kit-art-emoji">${item.product.image ? `<img src="${escapeHtml(item.product.image)}" alt="">` : escapeHtml(item.product.emoji || iconFor(item.product.category))}</span>`).join("");
+    const itemText = items.map(item => `${item.quantity}× ${escapeHtml(item.product.name)}`).join("<br>");
+    return `<article class="kit-card"><div class="kit-art kit-art-${index % 3}">${emojis || '<span class="kit-art-emoji">▧</span>'}</div><div class="kit-body"><div class="kit-title-row"><h3>${escapeHtml(kit.name)}</h3><span class="kit-price">${money(kit.price)}</span></div><p>${items.length} ${items.length === 1 ? "produto" : "produtos"} · Código: ${escapeHtml(kit.sku || "—")}</p><div class="kit-items-list">${itemText || "Produtos não disponíveis"}</div><div class="kit-footer"><span>Total dos produtos</span><div class="kit-actions"><button class="icon-button" data-edit-kit="${escapeHtml(kit.id)}" title="Editar kit">✎</button><button class="icon-button danger" data-delete-kit="${escapeHtml(kit.id)}" title="Excluir kit">×</button></div></div></div></article>`;
+  }).join("");
+}
+function renderPos() {
+  const categoriesForPos = ["Todos", ...new Set(state.products.map(product => product.category))];
+  if (!categoriesForPos.includes(currentCategory)) currentCategory = "Todos";
+  $("#pos-categories").innerHTML = categoriesForPos.map(category => `<button class="chip ${category === currentCategory ? "active" : ""}" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join("");
+  const search = $("#pos-search").value.trim().toLocaleLowerCase("pt-BR");
+  const products = state.products.filter(product => (currentCategory === "Todos" || product.category === currentCategory) && `${product.name} ${product.category} ${product.sku}`.toLocaleLowerCase("pt-BR").includes(search));
+  const kits = state.kits.filter(kit => currentCategory === "Todos" && `${kit.name} ${kit.sku || ""}`.toLocaleLowerCase("pt-BR").includes(search));
+  const items = [
+    ...products.map(product => ({ id: product.id, name: product.name, category: product.category, sku: product.sku, price: product.price, emoji: product.emoji || iconFor(product.category), image: product.image, stock: product.stock, kind: "product" })),
+    ...kits.map(kit => ({ id: kit.id, name: kit.name, category: "Kit especial", sku: kit.sku, price: kit.price, emoji: "▧", stock: Infinity, kind: "kit" }))
+  ];
+  $("#pos-items").innerHTML = items.length ? items.map((item, index) => `<article class="pos-item" data-add-cart="${item.kind}:${escapeHtml(item.id)}"><div class="pos-item-art" data-tone="${index % 4}">${item.image ? `<img src="${escapeHtml(item.image)}" alt="">` : escapeHtml(item.emoji)}${item.kind === "product" ? `<span class="item-stock">${item.stock} un.</span>` : ""}</div><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.category)}${item.sku ? ` · ${escapeHtml(item.sku)}` : ""}</p><strong class="pos-item-price">${money(item.price)}</strong></article>`).join("") : '<div class="pos-empty">Nenhum item encontrado. Cadastre um produto ou adicione um item avulso.</div>';
+  renderCart();
+}
+function renderCart() {
+  const count = cart.reduce((sum, item) => sum + item.quantity, 0), total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  $("#cart-item-count").textContent = `${count} ${count === 1 ? "item" : "itens"}`;
+  $("#cart-subtotal").textContent = money(total);
+  $("#cart-total").textContent = money(total);
+  $("#finish-sale").disabled = cart.length === 0;
+  $("#cart-empty").classList.toggle("hidden", cart.length > 0);
+  $("#cart-items").innerHTML = cart.map(item => `<div class="cart-line"><span class="cart-line-icon">${item.image ? `<img src="${escapeHtml(item.image)}" alt="">` : escapeHtml(item.emoji)}</span><div><div class="cart-line-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div><div class="cart-line-sub">${money(item.price)} cada</div></div><div class="cart-line-right"><div class="cart-line-price">${money(item.price * item.quantity)}</div><div class="qty-control"><button data-cart-qty="${escapeHtml(item.key)}" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>${item.quantity}</span><button data-cart-qty="${escapeHtml(item.key)}" data-delta="1" aria-label="Aumentar quantidade">+</button></div></div></div>`).join("");
+}
+function openModal({ eyebrow, title, content, onSubmit, submitText = "Salvar" }) {
+  $("#modal-eyebrow").textContent = eyebrow;
+  $("#modal-title").textContent = title;
+  $("#modal-content").innerHTML = `<form id="modal-form">${content}<div class="modal-actions"><button type="button" class="button button-light" id="cancel-modal">Cancelar</button><button type="submit" class="button button-dark">${submitText}</button></div></form>`;
+  $("#modal-backdrop").classList.remove("hidden");
+  $("#cancel-modal").addEventListener("click", closeModal);
+  $("#modal-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget, submitButton = form.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try { await onSubmit(new FormData(form)); }
+    catch (error) {
+      console.error("Não foi possível concluir o formulário:", error);
+      showToast(error instanceof Error ? error.message : "Não foi possível concluir esta operação.");
+    } finally {
+      if (form.isConnected) submitButton.disabled = false;
+    }
+  });
+  $("#modal-content input:not([type=checkbox])")?.focus();
+}
+function closeModal() {
+  $("#modal-backdrop").classList.add("hidden");
+  if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
+  productPreviewUrl = null;
+}
+function compressProductImage(file) {
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!allowedTypes.includes(file.type)) throw new Error("Escolha uma imagem JPG, PNG ou WEBP.");
+  if (file.size > 8 * 1024 * 1024) throw new Error("A imagem deve ter no máximo 8 MB.");
+  const objectUrl = URL.createObjectURL(file);
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const maxDimension = 900, scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(image.naturalWidth * scale);
+        canvas.height = Math.round(image.naturalHeight * scale);
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Não foi possível processar a imagem.");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      } catch (error) {
+        reject(error);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Não foi possível abrir esta imagem."));
+    };
+    image.src = objectUrl;
+  });
+}
+function productForm(product = {}) {
+  editingProductId = product.id || null;
+  openModal({
+    eyebrow: product.id ? "ATUALIZE SEU CATÁLOGO" : "NOVO CADASTRO",
+    title: product.id ? "Editar produto" : "Cadastrar produto",
+    content: `<div class="form-grid"><div class="form-field full"><label for="field-name">Nome do produto *</label><input id="field-name" name="name" required maxlength="70" placeholder="Ex.: Perfume floral" value="${escapeHtml(product.name || "")}"></div><div class="form-field full"><label for="field-image">Foto do produto</label><div class="product-photo-field"><div class="product-photo-preview" id="product-photo-preview">${product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : '<span>◇</span>'}</div><div class="product-photo-controls"><input id="field-image" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG ou WEBP · até 8 MB</small>${product.image ? '<label class="remove-photo"><input name="remove-image" type="checkbox"> Remover foto atual</label>' : ""}</div></div></div><div class="form-field"><label for="field-category">Categoria *</label><select id="field-category" name="category" required>${categories.map(category => `<option ${product.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div><div class="form-field"><label for="field-sku">Código / SKU</label><input id="field-sku" name="sku" maxlength="24" placeholder="Ex.: PER-001" value="${escapeHtml(product.sku || "")}"></div><div class="form-field"><label for="field-price">Preço de venda (R$) *</label><input id="field-price" name="price" type="number" min="0.01" step="0.01" required placeholder="0,00" value="${product.price ?? ""}"></div><div class="form-field"><label for="field-stock">Quantidade em estoque *</label><input id="field-stock" name="stock" type="number" min="0" step="1" required placeholder="0" value="${product.stock ?? ""}"></div></div>`,
+    onSubmit: async form => {
+      const name = String(form.get("name")).trim(), price = Number(form.get("price")), stock = Number(form.get("stock"));
+      if (!name || !Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0) return showToast("Confira o nome, o preço e a quantidade informados.");
+      const selectedImage = form.get("image");
+      const image = selectedImage instanceof File && selectedImage.size > 0
+        ? await compressProductImage(selectedImage)
+        : form.get("remove-image") === "on" ? "" : product.image || "";
+      const productData = { name, category: String(form.get("category")), sku: String(form.get("sku")).trim(), price, stock, image, emoji: product.emoji || iconFor(String(form.get("category"))) };
+      if (editingProductId) Object.assign(productById(editingProductId), productData);
+      else state.products.unshift({ ...productData, id: crypto.randomUUID() });
+      save(); closeModal(); refresh(); showToast(editingProductId ? "Produto atualizado!" : "Produto cadastrado!");
+    }
+  });
+  const imageInput = $("#field-image");
+  imageInput.addEventListener("change", () => {
+    const file = imageInput.files[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      imageInput.value = "";
+      if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
+      productPreviewUrl = null;
+      $("#product-photo-preview").innerHTML = product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : "<span>◇</span>";
+      return showToast(file.size > 8 * 1024 * 1024 ? "A imagem deve ter no máximo 8 MB." : "Escolha uma imagem JPG, PNG ou WEBP.");
+    }
+    if (productPreviewUrl) URL.revokeObjectURL(productPreviewUrl);
+    productPreviewUrl = URL.createObjectURL(file);
+    $("#product-photo-preview").innerHTML = `<img src="${productPreviewUrl}" alt="Prévia da foto do produto">`;
+  });
+}
+function kitForm(kit = {}) {
+  editingKitId = kit.id || null;
+  const existing = new Map((kit.items || []).map(item => [item.productId, item.quantity]));
+  const options = state.products.length ? state.products.map(product => `<div class="kit-option"><input id="kit-product-${escapeHtml(product.id)}" type="checkbox" name="kit-product" value="${escapeHtml(product.id)}" ${existing.has(product.id) ? "checked" : ""}><label for="kit-product-${escapeHtml(product.id)}"><strong>${escapeHtml(product.name)}</strong></label><span>${money(product.price)} &nbsp;<input type="number" min="1" step="1" name="qty-${escapeHtml(product.id)}" value="${existing.get(product.id) || 1}" aria-label="Quantidade de ${escapeHtml(product.name)}"></span></div>`).join("") : '<p class="form-help">Cadastre ao menos um produto antes de criar um kit.</p>';
+  openModal({
+    eyebrow: kit.id ? "EDITE SUA COMBINAÇÃO" : "NOVA COMBINAÇÃO",
+    title: kit.id ? "Editar kit" : "Criar kit",
+    submitText: kit.id ? "Salvar alterações" : "Criar kit",
+    content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit presente especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit *</label><input id="kit-sku" name="sku" required maxlength="32" placeholder="Ex.: KIT-001" value="${escapeHtml(kit.sku || "")}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos do kit *</label><div class="kit-options">${options}</div></div></div>`,
+    onSubmit: form => {
+      const name = String(form.get("name")).trim(), sku = String(form.get("sku")).trim().toLocaleUpperCase("pt-BR");
+      const selected = form.getAll("kit-product").map(productId => ({ productId, quantity: Number(form.get(`qty-${productId}`)) }));
+      if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1)) return showToast("Informe o nome, o código e ao menos um produto com quantidade válida.");
+      const duplicateCode = [...state.products, ...state.kits.filter(item => item.id !== editingKitId)]
+        .some(item => String(item.sku || "").trim().toLocaleUpperCase("pt-BR") === sku);
+      if (duplicateCode) return showToast("Este código já está em uso. Informe um código exclusivo para o kit.");
+      const priceCents = selected.reduce((total, item) => total + Math.round(productById(item.productId).price * 100) * item.quantity, 0);
+      const price = priceCents / 100;
+      const data = { name, sku, price, items: selected };
+      if (editingKitId) Object.assign(state.kits.find(item => item.id === editingKitId), data);
+      else state.kits.unshift({ ...data, id: crypto.randomUUID() });
+      save(); closeModal(); refresh(); showToast(editingKitId ? "Kit atualizado!" : "Kit criado com sucesso!");
+    }
+  });
+  const form = $("#modal-form");
+  const updateKitTotal = () => {
+    const selected = [...form.querySelectorAll('input[name="kit-product"]:checked')];
+    let totalCents = 0;
+    for (const checkbox of selected) {
+      const product = productById(checkbox.value), quantity = Number(form.elements.namedItem(`qty-${checkbox.value}`).value);
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        $("#kit-total-price").textContent = "Confira as quantidades";
+        return;
+      }
+      totalCents += Math.round(product.price * 100) * quantity;
+    }
+    $("#kit-total-price").textContent = money(totalCents / 100);
+  };
+  form.addEventListener("input", updateKitTotal);
+  form.addEventListener("change", updateKitTotal);
+  updateKitTotal();
+}
+function addToCart(kind, id, quantity = 1) {
+  const source = kind === "product" ? productById(id) : state.kits.find(kit => kit.id === id);
+  if (!source) return;
+  const key = `${kind}:${id}`, inCart = cart.find(item => item.key === key);
+  const nextCart = cart.map(item => item.key === key ? { ...item, quantity: item.quantity + quantity } : item);
+  if (!inCart) nextCart.push({ key, kind, id, name: source.name, price: source.price, emoji: source.emoji || (kind === "kit" ? "▧" : iconFor(source.category)), quantity });
+  const shortage = inventoryShortage(nextCart);
+  if (shortage) return showToast(`Estoque insuficiente para ${shortage}.`);
+  cart = nextCart;
+  renderCart();
+}
+function inventoryShortage(items) {
+  const required = new Map();
+  items.forEach(item => {
+    if (item.kind === "product") required.set(item.id, (required.get(item.id) || 0) + item.quantity);
+    if (item.kind === "kit") {
+      const kit = state.kits.find(entry => entry.id === item.id);
+      if (kit) kitItems(kit).forEach(part => required.set(part.product.id, (required.get(part.product.id) || 0) + part.quantity * item.quantity));
+    }
+  });
+  for (const [productId, quantity] of required) {
+    const product = productById(productId);
+    if (!product || product.stock < quantity) return product ? product.name : "um produto removido do catálogo";
+  }
+  return null;
+}
+function adjustCart(key, delta) {
+  const item = cart.find(entry => entry.key === key);
+  if (!item) return;
+  if (delta < 0 && item.quantity === 1) cart = cart.filter(entry => entry.key !== key);
+  else if (delta > 0) {
+    const nextCart = cart.map(entry => entry.key === key ? { ...entry, quantity: entry.quantity + 1 } : entry);
+    const shortage = inventoryShortage(nextCart);
+    if (shortage) return showToast(`Estoque insuficiente para ${shortage}.`);
+    cart = nextCart;
+  } else item.quantity += delta;
+  renderCart();
+}
+function finishSale() {
+  if (!cart.length) return;
+  const shortage = inventoryShortage(cart);
+  if (shortage) return showToast(`Estoque insuficiente para ${shortage}.`);
+  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const paymentOptions = ["Dinheiro", "Pix", "Cartão de débito", "Cartão de crédito"];
+  openModal({
+    eyebrow: "CONFIRME O PEDIDO",
+    title: "Finalizar venda",
+    submitText: "Confirmar venda",
+    content: `<div class="form-grid"><div class="form-field full"><label for="customer-name">Nome do cliente (opcional)</label><input id="customer-name" name="customer" maxlength="60" placeholder="Ex.: Maria Silva"></div><div class="form-field full"><label for="payment-method">Forma de pagamento *</label><select id="payment-method" name="payment" required>${paymentOptions.map(option => `<option>${option}</option>`).join("")}</select></div><div class="form-field full"><label>Total do pedido</label><strong style="font:600 24px var(--display);padding:4px 0">${money(total)}</strong></div></div>`,
+    onSubmit: form => {
+      const customer = String(form.get("customer")).trim() || "Venda balcão", payment = String(form.get("payment"));
+      const items = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price }));
+      cart.forEach(item => {
+        if (item.kind === "product") productById(item.id).stock -= item.quantity;
+        else if (item.kind === "kit") kitItems(state.kits.find(kit => kit.id === item.id)).forEach(part => { part.product.stock -= part.quantity * item.quantity; });
+      });
+      state.sales.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), customer, payment, total, items });
+      save(); cart = []; closeModal(); refresh(); setView("pos"); renderPos();
+      openSuccess(total, customer, payment, items.length);
+    }
+  });
+}
+function openSuccess(total, customer, payment, itemCount) {
+  $("#modal-eyebrow").textContent = "VENDA REGISTRADA";
+  $("#modal-title").textContent = "";
+  $("#modal-content").innerHTML = `<div class="sale-success"><div class="success-icon">✓</div><h3>Venda concluída!</h3><p>O pedido foi registrado e o estoque atualizado.</p><div class="success-total">${money(total)}</div><div class="success-details"><strong>Cliente:</strong> ${escapeHtml(customer)}<br><strong>Pagamento:</strong> ${escapeHtml(payment)}<br><strong>Itens:</strong> ${itemCount}</div><div class="success-actions"><button class="button button-dark" id="success-done">Continuar vendendo</button></div></div>`;
+  $("#modal-backdrop").classList.remove("hidden");
+  $("#success-done").addEventListener("click", closeModal);
+}
+function addCustomItem() {
+  openModal({
+    eyebrow: "VENDA AVULSA",
+    title: "Adicionar item avulso",
+    content: `<div class="form-grid"><div class="form-field full"><label for="custom-name">Nome do item *</label><input id="custom-name" name="name" required maxlength="70" placeholder="Ex.: Produto especial"></div><div class="form-field full"><label for="custom-price">Preço (R$) *</label><input id="custom-price" name="price" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="form-field full"><label for="custom-quantity">Quantidade *</label><input id="custom-quantity" name="quantity" type="number" min="1" step="1" required value="1"></div></div>`,
+    onSubmit: form => {
+      const name = String(form.get("name")).trim(), price = Number(form.get("price")), quantity = Number(form.get("quantity"));
+      if (!name || !Number.isFinite(price) || price <= 0 || !Number.isInteger(quantity) || quantity < 1) return showToast("Confira o nome, o preço e a quantidade informados.");
+      const key = `custom:${crypto.randomUUID()}`;
+      cart.push({ key, kind: "custom", id: key, name, price, emoji: "◇", quantity });
+      closeModal(); renderCart(); showToast("Item avulso adicionado ao pedido.");
+    }
+  });
+}
+function refresh() { renderDashboard(); renderProducts(); renderKits(); renderPos(); }
+
+document.querySelectorAll(".nav-link").forEach(link => link.addEventListener("click", () => setView(link.dataset.view)));
+document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setView(button.dataset.go)));
+$("#add-product-button").addEventListener("click", () => productForm());
+$("#empty-add-product").addEventListener("click", () => productForm());
+$("#add-kit-button").addEventListener("click", () => kitForm());
+$("#empty-add-kit").addEventListener("click", () => kitForm());
+$("#add-custom-button").addEventListener("click", addCustomItem);
+$("#finish-sale").addEventListener("click", finishSale);
+$("#clear-cart").addEventListener("click", () => { cart = []; renderCart(); });
+$("#modal-close").addEventListener("click", closeModal);
+$("#modal-backdrop").addEventListener("click", event => { if (event.target === $("#modal-backdrop")) closeModal(); });
+document.addEventListener("keydown", event => { if (event.key === "Escape") closeModal(); });
+$("#product-search").addEventListener("input", renderProducts);
+$("#category-filter").addEventListener("change", renderProducts);
+$("#pos-search").addEventListener("input", renderPos);
+$("#products-table").addEventListener("click", event => {
+  const edit = event.target.closest("[data-edit-product]"), remove = event.target.closest("[data-delete-product]");
+  if (edit) productForm(productById(edit.dataset.editProduct));
+  if (remove) {
+    const product = productById(remove.dataset.deleteProduct);
+    const usedInKit = state.kits.some(kit => kit.items.some(item => item.productId === product.id));
+    const inCart = cart.some(item => item.kind === "product" && item.id === product.id);
+    if (usedInKit || inCart) return showToast("Remova este produto dos kits e do pedido atual antes de excluí-lo.");
+    if (!window.confirm(`Excluir "${product.name}" do catálogo?`)) return;
+    state.products = state.products.filter(item => item.id !== product.id);
+    save(); refresh(); showToast("Produto removido do catálogo e dos kits.");
+  }
+});
+$("#kits-grid").addEventListener("click", event => {
+  const edit = event.target.closest("[data-edit-kit]"), remove = event.target.closest("[data-delete-kit]");
+  if (edit) kitForm(state.kits.find(kit => kit.id === edit.dataset.editKit));
+  if (remove) {
+    const kit = state.kits.find(item => item.id === remove.dataset.deleteKit);
+    if (!window.confirm(`Excluir o kit "${kit.name}"?`)) return;
+    state.kits = state.kits.filter(item => item.id !== kit.id);
+    save(); refresh(); showToast("Kit removido.");
+  }
+});
+$("#pos-categories").addEventListener("click", event => {
+  const button = event.target.closest("[data-category]");
+  if (button) { currentCategory = button.dataset.category; renderPos(); }
+});
+$("#pos-items").addEventListener("click", event => {
+  const card = event.target.closest("[data-add-cart]");
+  if (card) { const [kind, ...id] = card.dataset.addCart.split(":"); addToCart(kind, id.join(":")); }
+});
+$("#cart-items").addEventListener("click", event => {
+  const button = event.target.closest("[data-cart-qty]");
+  if (button) adjustCart(button.dataset.cartQty, Number(button.dataset.delta));
+});
+
+document.querySelectorAll("#category-filter").forEach(filter => {
+  filter.innerHTML = '<option value="">Todas as categorias</option>' + categories.map(category => `<option value="${category}">${category}</option>`).join("");
+});
+refresh();
+
+let supabaseAuthClient = null;
+const AUTHENTICATION_DISABLED = true;
+function showLoginScreen(message = "") {
+  $("#app-shell").classList.add("hidden");
+  $("#login-screen").classList.remove("hidden");
+  $("#login-error").textContent = message;
+  $("#login-error").classList.toggle("hidden", !message);
+  $("#login-submit").disabled = !supabaseAuthClient;
+}
+function showAuthenticatedApp(session) {
+  $("#login-screen").classList.add("hidden");
+  $("#app-shell").classList.remove("hidden");
+  if (AUTHENTICATION_DISABLED) $("#logout-button").classList.add("hidden");
+  const user = session.user || {}, email = user.email || "";
+  const displayName = user.user_metadata && user.user_metadata.full_name ? user.user_metadata.full_name : email || "Minha conta";
+  $("#user-name").textContent = displayName;
+  $("#user-avatar").textContent = (displayName.trim().charAt(0) || "M").toLocaleUpperCase("pt-BR");
+}
+function authErrorMessage(error) {
+  const message = error && error.message ? error.message : "";
+  if (/invalid login credentials/i.test(message)) return "E-mail ou senha inválidos.";
+  if (/email not confirmed/i.test(message)) return "Confirme seu e-mail antes de entrar.";
+  if (/failed to fetch|networkerror/i.test(message)) return "Não foi possível conectar ao Supabase. Verifique sua conexão e tente novamente.";
+  return message || "Não foi possível entrar. Tente novamente.";
+}
+async function initializeAuthentication() {
+  if (AUTHENTICATION_DISABLED) {
+    showAuthenticatedApp({ user: {} });
+    return;
+  }
+  try {
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      throw new Error("Não foi possível carregar o cliente de autenticação. Verifique sua conexão e tente recarregar a página.");
+    }
+    const response = await fetch("/api/supabase-config", { cache: "no-store" });
+    let config;
+    try { config = await response.json(); }
+    catch { throw new Error("Não foi possível carregar a configuração do Supabase. Verifique a função de configuração no Cloudflare Pages."); }
+    if (!response.ok) throw new Error(config.error || "Não foi possível carregar a configuração do Supabase.");
+    if (!config.supabaseUrl || !config.supabaseAnonKey) throw new Error("A configuração do Supabase está incompleta no Cloudflare Pages.");
+    supabaseAuthClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
+    const { data, error } = await supabaseAuthClient.auth.getSession();
+    if (error) throw error;
+    supabaseAuthClient.auth.onAuthStateChange((event, session) => {
+      if (session) showAuthenticatedApp(session);
+      else if (event === "SIGNED_OUT" || event === "INITIAL_SESSION") showLoginScreen();
+    });
+    if (data.session) showAuthenticatedApp(data.session);
+    else showLoginScreen();
+    $("#login-submit").disabled = false;
+  } catch (error) {
+    console.error("Não foi possível inicializar a autenticação:", error);
+    showLoginScreen(authErrorMessage(error));
+  }
+}
+$("#login-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!supabaseAuthClient) return;
+  const submitButton = $("#login-submit");
+  submitButton.disabled = true;
+  submitButton.innerHTML = "Entrando...";
+  $("#login-error").classList.add("hidden");
+  try {
+    const form = new FormData(event.currentTarget);
+    const { data, error } = await supabaseAuthClient.auth.signInWithPassword({
+      email: String(form.get("email")).trim(),
+      password: String(form.get("password"))
+    });
+    if (error) throw error;
+    if (!data.session) throw new Error("O Supabase não retornou uma sessão válida.");
+    showAuthenticatedApp(data.session);
+    event.currentTarget.reset();
+  } catch (error) {
+    $("#login-error").textContent = authErrorMessage(error);
+    $("#login-error").classList.remove("hidden");
+  } finally {
+    submitButton.innerHTML = 'Entrar na minha conta <span>→</span>';
+    submitButton.disabled = !supabaseAuthClient;
+  }
+});
+$("#logout-button").addEventListener("click", async () => {
+  if (!supabaseAuthClient) return;
+  const { error } = await supabaseAuthClient.auth.signOut();
+  if (error) {
+    console.error("Não foi possível encerrar a sessão:", error);
+    showToast("Não foi possível sair da conta. Tente novamente.");
+  }
+});
+initializeAuthentication();

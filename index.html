@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#35030C">
+  <title>Momentos &amp; Fragrâncias — Gestão e vendas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section class="login-screen hidden" id="login-screen">
+    <div class="login-card">
+      <a class="brand login-brand" href="#" aria-label="Momentos &amp; Fragrâncias">
+        <span class="brand-mark">M<span>&amp;</span></span>
+        <span class="brand-name">Momentos &amp; Fragrâncias<small>PERFUMARIA &amp; BELEZA</small></span>
+      </a>
+      <div class="login-heading">
+        <span class="login-eyebrow">BEM-VINDA À SUA LOJA</span>
+        <h1>Entre na sua conta</h1>
+        <p>Acesse seu catálogo, seus kits e suas vendas.</p>
+      </div>
+      <form id="login-form">
+        <label class="login-field" for="login-email">E-mail
+          <input id="login-email" name="email" type="email" autocomplete="username" placeholder="voce@exemplo.com" required>
+        </label>
+        <label class="login-field" for="login-password">Senha
+          <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required>
+        </label>
+        <p class="login-error hidden" id="login-error" role="alert"></p>
+        <button class="button button-dark login-submit" id="login-submit" type="submit" disabled>Entrar na minha conta <span>→</span></button>
+      </form>
+      <p class="login-footer">Acesso protegido por autenticação segura.</p>
+    </div>
+  </section>
+
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Momentos &amp; Fragrâncias, início">
+        <span class="brand-mark">M<span>&amp;</span></span>
+        <span class="brand-name">Momentos &amp; Fragrâncias<small>PERFUMARIA &amp; BELEZA</small></span>
+      </a>
+      <div class="side-label">MENU PRINCIPAL</div>
+      <nav class="main-nav" aria-label="Menu principal">
+        <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span> Visão geral</button>
+        <button class="nav-link" data-view="products"><span class="nav-icon">◇</span> Produtos <span class="nav-count" id="product-count">0</span></button>
+        <button class="nav-link" data-view="kits"><span class="nav-icon">▧</span> Kits <span class="nav-count" id="kit-count">0</span></button>
+        <button class="nav-link" data-view="pos"><span class="nav-icon">▤</span> Ponto de venda</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="store-card"><span class="store-avatar">M</span><span><strong>Momentos &amp; Fragrâncias</strong><small>Plano essencial</small></span><span class="store-dots">···</span></div>
+        <p>Seu estoque, suas vendas.<br><span>Simples assim.</span></p>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="mobile-brand">Momentos &amp; Fragrâncias</div>
+        <div class="breadcrumb"><span>Minha loja</span><span class="crumb-slash">/</span><strong id="breadcrumb-current">Visão geral</strong></div>
+        <div class="topbar-right"><span class="today-label" id="today-label"></span><span class="user-avatar" id="user-avatar">M</span><span class="user-name" id="user-name">Minha conta</span><button class="logout-button" id="logout-button" type="button">Sair</button></div>
+      </header>
+
+      <section class="view active" id="view-dashboard">
+        <div class="page-heading">
+          <div><div class="eyebrow" id="dashboard-date"></div><h1>Bom dia! <span class="wave">✳</span></h1><p>Aqui está o resumo da sua loja.</p></div>
+          <button class="button button-dark" data-go="pos"><span>＋</span> Nova venda</button>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card"><div class="stat-top"><span>Vendas de hoje</span><span class="stat-icon peach">↗</span></div><strong id="today-sales">R$ 0,00</strong><small><span class="stat-neutral">●</span> Total vendido hoje</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Vendas no mês</span><span class="stat-icon lilac">▤</span></div><strong id="month-sales">R$ 0,00</strong><small><span class="stat-neutral">●</span> <span id="month-order-count">0 vendas</span> neste mês</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Produtos cadastrados</span><span class="stat-icon sage">◇</span></div><strong id="total-products">0</strong><small><span class="stat-neutral">●</span> <span id="low-stock-count">0</span> com estoque baixo</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Kits montados</span><span class="stat-icon butter">▧</span></div><strong id="total-kits">0</strong><small><span class="stat-neutral">●</span> Prontos para vender</small></article>
+        </div>
+        <div class="dashboard-grid">
+          <section class="panel sales-panel"><div class="panel-heading"><div><h2>Vendas recentes</h2><p>Acompanhe os últimos pedidos da loja.</p></div><button class="text-button" data-go="pos">Ver ponto de venda <span>→</span></button></div><div id="recent-sales"></div></section>
+          <section class="panel stock-panel"><div class="panel-heading"><div><h2>Estoque baixo</h2><p>Produtos que precisam de atenção.</p></div><span class="tiny-badge" id="stock-badge">0 itens</span></div><div id="low-stock-list"></div></section>
+        </div>
+        <section class="welcome-note"><div class="note-flower">✳</div><div><strong>Um espaço para tudo o que você vende.</strong><p>Cadastre seus produtos, crie kits especiais e faça suas vendas em um só lugar.</p></div><button class="text-button" data-go="products">Explorar produtos <span>→</span></button></section>
+      </section>
+
+      <section class="view" id="view-products">
+        <div class="page-heading"><div><div class="eyebrow">SEU CATÁLOGO</div><h1>Produtos</h1><p>Organize seus produtos e acompanhe o estoque.</p></div><button class="button button-dark" id="add-product-button"><span>＋</span> Cadastrar produto</button></div>
+        <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="product-search" type="search" placeholder="Buscar por nome ou categoria..." aria-label="Buscar produtos"></div><select id="category-filter" aria-label="Filtrar por categoria"><option value="">Todas as categorias</option></select><span class="toolbar-total" id="catalog-total">0 produtos</span></div>
+        <section class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>PRODUTO</th><th>CATEGORIA</th><th>PREÇO</th><th>ESTOQUE</th><th></th></tr></thead><tbody id="products-table"></tbody></table></div><div class="empty-state hidden" id="products-empty"><span class="empty-icon">◇</span><strong>Nenhum produto por aqui</strong><p>Cadastre seus produtos para começar a controlar seu estoque.</p><button class="button button-dark" id="empty-add-product">Cadastrar produto</button></div></section>
+      </section>
+
+      <section class="view" id="view-kits">
+        <div class="page-heading"><div><div class="eyebrow">COMBINAÇÕES ESPECIAIS</div><h1>Meus kits</h1><p>Monte combinações irresistíveis com seus produtos.</p></div><button class="button button-dark" id="add-kit-button"><span>＋</span> Criar kit</button></div>
+        <div class="kit-grid" id="kits-grid"></div>
+        <div class="empty-state panel hidden" id="kits-empty"><span class="empty-icon">▧</span><strong>Seu próximo kit começa aqui</strong><p>Combine produtos do seu catálogo para criar kits especiais.</p><button class="button button-dark" id="empty-add-kit">Criar primeiro kit</button></div>
+      </section>
+
+      <section class="view pos-view" id="view-pos">
+        <div class="page-heading pos-heading"><div><div class="eyebrow">ATENDIMENTO</div><h1>Ponto de venda</h1><p>Encontre os produtos e finalize seu pedido.</p></div><span class="open-status"><i></i> Caixa aberto</span></div>
+        <div class="pos-layout">
+          <section class="pos-catalog">
+            <div class="pos-search-row"><div class="search-wrap pos-search"><span>⌕</span><input id="pos-search" type="search" placeholder="Buscar por nome, código ou categoria..." aria-label="Buscar produtos e kits por nome ou código"></div><button class="button button-outline" id="add-custom-button"><span>＋</span> Item avulso</button></div>
+            <div class="category-chips" id="pos-categories"></div>
+            <div class="pos-items" id="pos-items"></div>
+          </section>
+          <aside class="cart-panel">
+            <div class="cart-heading"><div><h2>Pedido atual</h2><p id="cart-item-count">0 itens</p></div><button class="clear-cart" id="clear-cart" title="Limpar pedido">Limpar</button></div>
+            <div class="cart-items" id="cart-items"></div>
+            <div class="cart-empty" id="cart-empty"><span>▤</span><strong>Seu pedido está vazio</strong><p>Adicione produtos para começar uma venda.</p></div>
+            <div class="cart-footer"><div class="total-row"><span>Subtotal</span><strong id="cart-subtotal">R$ 0,00</strong></div><div class="total-row total-final"><span>Total</span><strong id="cart-total">R$ 0,00</strong></div><button class="button button-dark finish-sale" id="finish-sale" disabled>Finalizar venda <span>→</span></button><div class="secure-note">♡ &nbsp; Venda registrada com segurança</div></div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-heading"><div><div class="eyebrow" id="modal-eyebrow">NOVO CADASTRO</div><h2 id="modal-title">Cadastrar produto</h2></div><button class="modal-close" id="modal-close" aria-label="Fechar">×</button></div>
+      <div id="modal-content"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="app.js"></script>
+</body>
+</html>
