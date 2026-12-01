@@ -57,17 +57,32 @@ const todayKey = date => new Date(date).toLocaleDateString("sv-SE");
 const save = () => {
   void syncDatabaseState();
 };
-let generatedKitCode = 1;
-let kitsMigrated = false;
-state.kits.forEach(kit => {
-  if (String(kit.sku || "").trim()) return;
-  let sku;
-  do { sku = `KIT-${String(generatedKitCode++).padStart(3, "0")}`; }
-  while ([...state.products, ...state.kits].some(item => String(item.sku || "").trim().toLocaleUpperCase("pt-BR") === sku));
-  kit.sku = sku;
-  kitsMigrated = true;
-});
-if (kitsMigrated) save();
+const codeFromItem = item => {
+  const match = String(item.sku || "").match(/(\d+)/);
+  return match ? String(Number(match[1])).padStart(3, "0") : "";
+};
+const getNextCode = () => {
+  const used = new Set([...state.products, ...state.kits].map(codeFromItem).filter(Boolean));
+  let number = 1;
+  while (used.has(String(number).padStart(3, "0"))) number++;
+  return String(number).padStart(3, "0");
+};
+let codesMigrated = false;
+const usedCodes = new Set();
+for (const item of [...state.products, ...state.kits]) {
+  let code = codeFromItem(item);
+  if (!code || usedCodes.has(code)) {
+    let number = 1;
+    while (usedCodes.has(String(number).padStart(3, "0"))) number++;
+    code = String(number).padStart(3, "0");
+  }
+  usedCodes.add(code);
+  if (code !== item.sku) {
+    item.sku = code;
+    codesMigrated = true;
+  }
+}
+if (codesMigrated) save();
 const productById = id => state.products.find(product => product.id === id);
 const kitItems = kit => kit.items.map(item => ({ ...item, product: productById(item.productId) })).filter(item => item.product);
 const iconFor = category => ({ Perfumes: "♧", Maquiagem: "◉", Sabonetes: "✿", Cuidados: "❋", Acessórios: "✧", Outros: "◇" })[category] || "◇";
@@ -206,10 +221,11 @@ function compressProductImage(file) {
 }
 function productForm(product = {}) {
   editingProductId = product.id || null;
+  const code = product.id ? product.sku : getNextCode();
   openModal({
     eyebrow: product.id ? "ATUALIZE SEU CATÁLOGO" : "NOVO CADASTRO",
     title: product.id ? "Editar produto" : "Cadastrar produto",
-    content: `<div class="form-grid"><div class="form-field full"><label for="field-name">Nome do produto *</label><input id="field-name" name="name" required maxlength="70" placeholder="Ex.: Perfume floral" value="${escapeHtml(product.name || "")}"></div><div class="form-field full"><label for="field-image">Foto do produto</label><div class="product-photo-field"><div class="product-photo-preview" id="product-photo-preview">${product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : '<span>◇</span>'}</div><div class="product-photo-controls"><input id="field-image" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG ou WEBP · até 8 MB</small>${product.image ? '<label class="remove-photo"><input name="remove-image" type="checkbox"> Remover foto atual</label>' : ""}</div></div></div><div class="form-field"><label for="field-category">Categoria *</label><select id="field-category" name="category" required>${categories.map(category => `<option ${product.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div><div class="form-field"><label for="field-sku">Código / SKU</label><input id="field-sku" name="sku" maxlength="24" placeholder="Ex.: PER-001" value="${escapeHtml(product.sku || "")}"></div><div class="form-field"><label for="field-price">Preço de venda (R$) *</label><input id="field-price" name="price" type="text" inputmode="decimal" required placeholder="0,00" value="${product.price != null ? formatMoneyInput(product.price) : ""}"></div><div class="form-field"><label for="field-stock">Quantidade em estoque *</label><input id="field-stock" name="stock" type="number" min="0" step="1" required placeholder="0" value="${product.stock ?? ""}"></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="field-name">Nome do produto *</label><input id="field-name" name="name" required maxlength="70" placeholder="Ex.: Perfume Floral" value="${escapeHtml(product.name || "")}"></div><div class="form-field full"><label for="field-image">Foto do produto</label><div class="product-photo-field"><div class="product-photo-preview" id="product-photo-preview">${product.image ? `<img src="${escapeHtml(product.image)}" alt="Foto atual do produto">` : '<span>◇</span>'}</div><div class="product-photo-controls"><input id="field-image" name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG ou WEBP · até 8 MB</small>${product.image ? '<label class="remove-photo"><input name="remove-image" type="checkbox"> Remover foto atual</label>' : ""}</div></div></div><div class="form-field"><label for="field-category">Categoria *</label><select id="field-category" name="category" required>${categories.map(category => `<option ${product.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div><div class="form-field"><label for="field-sku">Código / SKU</label><input id="field-sku" name="sku" maxlength="3" readonly value="${escapeHtml(code)}"></div><div class="form-field"><label for="field-price">Preço de venda (R$) *</label><input id="field-price" name="price" type="text" inputmode="decimal" required placeholder="0,00" value="${product.price != null ? formatMoneyInput(product.price) : ""}"></div><div class="form-field"><label for="field-stock">Quantidade em estoque *</label><input id="field-stock" name="stock" type="number" min="0" step="1" required placeholder="0" value="${product.stock ?? ""}"></div></div>`,
     onSubmit: async form => {
       const name = titleCase(form.get("name")), price = parseMoneyInput(form.get("price")), stock = Number(form.get("stock"));
       if (!name || !Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0) return showToast("Confira o nome, o preço e a quantidade informados.");
@@ -217,7 +233,7 @@ function productForm(product = {}) {
       const image = selectedImage instanceof File && selectedImage.size > 0
         ? await compressProductImage(selectedImage)
         : form.get("remove-image") === "on" ? "" : product.image || "";
-      const productData = { name, category: String(form.get("category")), sku: String(form.get("sku")).trim(), price, stock, image, emoji: product.emoji || iconFor(String(form.get("category"))) };
+      const productData = { name, category: String(form.get("category")), sku: code, price, stock, image, emoji: product.emoji || iconFor(String(form.get("category"))) };
       if (editingProductId) Object.assign(productById(editingProductId), productData);
       else state.products.unshift({ ...productData, id: crypto.randomUUID() });
       save(); closeModal(); refresh(); showToast(editingProductId ? "Produto atualizado!" : "Produto cadastrado!");
@@ -241,20 +257,18 @@ function productForm(product = {}) {
 }
 function kitForm(kit = {}) {
   editingKitId = kit.id || null;
+  const code = kit.id ? kit.sku : getNextCode();
   const existing = new Map((kit.items || []).map(item => [item.productId, item.quantity]));
   const options = state.products.length ? state.products.map(product => `<div class="kit-option"><input id="kit-product-${escapeHtml(product.id)}" type="checkbox" name="kit-product" value="${escapeHtml(product.id)}" ${existing.has(product.id) ? "checked" : ""}><label for="kit-product-${escapeHtml(product.id)}"><strong>${escapeHtml(product.name)}</strong></label><span>${money(product.price)} &nbsp;<input type="number" min="1" step="1" name="qty-${escapeHtml(product.id)}" value="${existing.get(product.id) || 1}" aria-label="Quantidade de ${escapeHtml(product.name)}"></span></div>`).join("") : '<p class="form-help">Cadastre ao menos um produto antes de criar um kit.</p>';
   openModal({
     eyebrow: kit.id ? "EDITE SUA COMBINAÇÃO" : "NOVA COMBINAÇÃO",
     title: kit.id ? "Editar kit" : "Criar kit",
     submitText: kit.id ? "Salvar alterações" : "Criar kit",
-    content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit presente especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit *</label><input id="kit-sku" name="sku" required maxlength="32" placeholder="Ex.: KIT-001" value="${escapeHtml(kit.sku || "")}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos do kit *</label><div class="kit-options">${options}</div></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit Presente Especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit</label><input id="kit-sku" name="sku" maxlength="3" readonly value="${escapeHtml(code)}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos do kit *</label><div class="kit-options">${options}</div></div></div>`,
     onSubmit: form => {
-      const name = titleCase(form.get("name")), sku = String(form.get("sku")).trim().toLocaleUpperCase("pt-BR");
+      const name = titleCase(form.get("name")), sku = code;
       const selected = form.getAll("kit-product").map(productId => ({ productId, quantity: Number(form.get(`qty-${productId}`)) }));
       if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1)) return showToast("Informe o nome, o código e ao menos um produto com quantidade válida.");
-      const duplicateCode = [...state.products, ...state.kits.filter(item => item.id !== editingKitId)]
-        .some(item => String(item.sku || "").trim().toLocaleUpperCase("pt-BR") === sku);
-      if (duplicateCode) return showToast("Este código já está em uso. Informe um código exclusivo para o kit.");
       const priceCents = selected.reduce((total, item) => total + Math.round(productById(item.productId).price * 100) * item.quantity, 0);
       const price = priceCents / 100;
       const data = { name, sku, price, items: selected };
@@ -503,6 +517,17 @@ async function loadDatabaseState() {
       total: Number(row.total),
       items: (row.items || []).map(item => ({ ...item, name: titleCase(item.name) }))
     }));
+    const databaseCodes = new Set();
+    for (const item of [...state.products, ...state.kits]) {
+      let code = codeFromItem(item);
+      if (!code || databaseCodes.has(code)) {
+        let number = 1;
+        while (databaseCodes.has(String(number).padStart(3, "0"))) number++;
+        code = String(number).padStart(3, "0");
+      }
+      databaseCodes.add(code);
+      item.sku = code;
+    }
     databaseReady = true;
     refresh();
   } catch (error) {
