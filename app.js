@@ -400,7 +400,7 @@ document.querySelectorAll("#category-filter").forEach(filter => {
 refresh();
 
 let supabaseAuthClient = null;
-const AUTHENTICATION_DISABLED = true;
+const AUTHENTICATION_DISABLED = false;
 function showLoginScreen(message = "") {
   $("#app-shell").classList.add("hidden");
   $("#login-screen").classList.remove("hidden");
