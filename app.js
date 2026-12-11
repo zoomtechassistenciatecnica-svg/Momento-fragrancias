@@ -322,10 +322,10 @@ function kitForm(kit = {}) {
     content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit Presente Especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit</label><input id="kit-sku" name="sku" maxlength="3" readonly value="${escapeHtml(code)}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos e kits da composição *</label><div class="kit-options">${optionsMarkup}</div></div></div>`,
     onSubmit: form => {
       const name = titleCase(form.get("name")), sku = code;
-      const selected = [...form.querySelectorAll('input[name="kit-item"]:checked')].map(input => {
-        const [type, id] = input.value.split(":");
+      const selected = form.getAll("kit-item").map(value => {
+        const [type, id] = String(value).split(":");
         const item = type === "kit" ? { kitId: id } : { productId: id };
-        return { ...item, quantity: Number(form.get(`qty-${input.value}`)) };
+        return { ...item, quantity: Number(form.get(`qty-${value}`)) };
       });
       if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1 || (item.productId && !productById(item.productId)) || (item.kitId && (!kitById(item.kitId) || kitContains(kitById(item.kitId), editingKitId))))) {
         return showToast("Informe o nome e ao menos um produto ou kit com quantidade válida, sem incluir uma combinação circular.");
