@@ -18,6 +18,7 @@ let cart = [];
 let currentCategory = "Todos";
 let editingProductId = null;
 let editingKitId = null;
+let selectedSaleId = null;
 let toastTimer;
 let productPreviewUrl = null;
 const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
@@ -141,9 +142,12 @@ function showToast(message) {
 }
 function setView(name) {
   document.querySelectorAll(".view").forEach(view => view.classList.toggle("active", view.id === `view-${name}`));
-  document.querySelectorAll(".nav-link").forEach(link => link.classList.toggle("active", link.dataset.view === name));
-  $("#breadcrumb-current").textContent = ({ dashboard: "Visão geral", products: "Produtos", kits: "Kits", pos: "Ponto de venda" })[name];
+  const activeView = name === "sale-detail" ? "sales" : name;
+  document.querySelectorAll(".nav-link").forEach(link => link.classList.toggle("active", link.dataset.view === activeView));
+  $("#breadcrumb-current").textContent = ({ dashboard: "Visão geral", products: "Produtos", kits: "Kits", sales: "Vendas", "sale-detail": "Detalhes da venda", pos: "Ponto de venda" })[name];
   if (name === "pos") renderPos();
+  if (name === "sales") renderSales();
+  if (name === "sale-detail") renderSaleDetails(selectedSaleId);
 }
 function renderDashboard() {
   const now = new Date(), today = todayKey(now), monthPrefix = today.slice(0, 7);
@@ -161,9 +165,90 @@ function renderDashboard() {
   $("#kit-count").textContent = state.kits.length;
   $("#today-label").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "numeric", month: "short" }).format(now).replace(".", "");
   const recent = [...state.sales].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
-  $("#recent-sales").innerHTML = recent.length ? recent.map(sale => `<div class="sale-row"><span class="sale-avatar">${escapeHtml((sale.customer || "V").slice(0, 1).toUpperCase())}</span><div><div class="sale-name">${escapeHtml(sale.customer || "Venda balcão")}</div><div class="sale-meta">${escapeHtml(dateLabel(sale.date))} · ${sale.items.length} ${sale.items.length === 1 ? "item" : "itens"}</div></div><strong class="sale-amount">${money(sale.total)}</strong><span class="sale-status">Concluída</span></div>`).join("") : '<div class="recent-empty">Suas vendas finalizadas vão aparecer aqui.</div>';
+  $("#recent-sales").innerHTML = recent.length ? recent.map(sale => `<button class="sale-row" type="button" data-sale-detail="${escapeHtml(sale.id)}"><span class="sale-avatar">${escapeHtml((sale.customer || "V").slice(0, 1).toUpperCase())}</span><span><span class="sale-name">${escapeHtml(sale.customer || "Venda balcão")}</span><span class="sale-meta">${escapeHtml(dateLabel(sale.date))} · ${(sale.items || []).length} ${(sale.items || []).length === 1 ? "item" : "itens"}</span></span><strong class="sale-amount">${money(sale.total)}</strong><span class="sale-status">Concluída</span></button>`).join("") : '<div class="recent-empty">Suas vendas finalizadas vão aparecer aqui.</div>';
   $("#stock-badge").textContent = `${low.length} ${low.length === 1 ? "item" : "itens"}`;
   $("#low-stock-list").innerHTML = low.length ? low.slice(0, 5).map(product => `<div class="stock-row"><i class="stock-dot"></i><div><div class="stock-name">${escapeHtml(product.name)}</div><div class="stock-category">${escapeHtml(product.category)}</div></div><strong class="stock-qty">${product.stock} un.</strong></div>`).join("") : '<div class="stock-empty">Tudo certo! Nenhum produto com estoque baixo.</div>';
+}
+function salesInPeriod(from, to) {
+  return state.sales
+    .filter(sale => {
+      const date = todayKey(sale.date);
+      return (!from || date >= from) && (!to || date <= to);
+    })
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+}
+function csvCell(value) {
+  const text = String(value ?? "");
+  const safeText = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+}
+function salesReportCsv(sales) {
+  const rows = [[
+    "ID da venda", "Data e hora", "Cliente", "Forma de pagamento", "Item",
+    "Quantidade", "Valor unitário", "Total do item", "Total da venda"
+  ]];
+  for (const sale of sales) {
+    const items = sale.items || [];
+    if (!items.length) {
+      rows.push([sale.id, new Date(sale.date).toLocaleString("pt-BR"), sale.customer, sale.payment, "", "", "", "", formatMoneyInput(sale.total)]);
+      continue;
+    }
+    items.forEach((item, index) => rows.push([
+      sale.id,
+      new Date(sale.date).toLocaleString("pt-BR"),
+      sale.customer,
+      sale.payment,
+      item.name,
+      item.quantity,
+      formatMoneyInput(item.price),
+      formatMoneyInput(item.price * item.quantity),
+      index === 0 ? formatMoneyInput(sale.total) : ""
+    ]));
+  }
+  return `\uFEFF${rows.map(row => row.map(csvCell).join(";")).join("\r\n")}`;
+}
+function renderSales() {
+  const from = $("#sales-date-from").value, to = $("#sales-date-to").value;
+  const invalidRange = Boolean(from && to && from > to);
+  const sales = invalidRange ? [] : salesInPeriod(from, to);
+  const total = sales.reduce((sum, sale) => sum + sale.total, 0);
+  $("#sales-range-error").classList.toggle("hidden", !invalidRange);
+  $("#sales-count").textContent = `${sales.length} ${sales.length === 1 ? "venda" : "vendas"}`;
+  $("#sales-total").textContent = money(total);
+  $("#download-sales-report").disabled = invalidRange || sales.length === 0;
+  $("#sales-list-empty").classList.toggle("hidden", sales.length > 0);
+  $("#sales-table").classList.toggle("hidden", sales.length === 0);
+  $("#sales-table-body").innerHTML = sales.map(sale => `<tr><td><button class="sale-link" type="button" data-sale-detail="${escapeHtml(sale.id)}">${escapeHtml(sale.customer || "Venda balcão")}</button></td><td>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</td><td>${escapeHtml(sale.payment || "—")}</td><td>${(sale.items || []).length} ${(sale.items || []).length === 1 ? "item" : "itens"}</td><td class="price-cell">${money(sale.total)}</td></tr>`).join("");
+}
+function renderSaleDetails(saleId) {
+  const sale = state.sales.find(item => item.id === saleId);
+  if (!sale) {
+    $("#sale-details-content").innerHTML = '<div class="empty-state"><strong>Venda não encontrada</strong><p>Ela pode ter sido removida ou ainda não foi carregada.</p><button class="button button-dark" data-back-sales>Voltar às vendas</button></div>';
+    return;
+  }
+  const items = sale.items || [];
+  $("#sale-detail-heading").textContent = `Venda #${String(sale.id).slice(-8)}`;
+  $("#sale-details-content").innerHTML = `<div class="sale-detail-meta"><div><span>Cliente</span><strong>${escapeHtml(sale.customer || "Venda balcão")}</strong></div><div><span>Data e hora</span><strong>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR"))}</strong></div><div><span>Pagamento</span><strong>${escapeHtml(sale.payment || "—")}</strong></div><div><span>Status</span><strong>Concluída</strong></div></div><div class="table-scroll"><table class="sale-detail-table"><thead><tr><th>ITEM</th><th>QUANTIDADE</th><th>VALOR UNITÁRIO</th><th>TOTAL</th></tr></thead><tbody>${items.map(item => `<tr><td>${escapeHtml(item.name || "Item")}</td><td>${item.quantity}</td><td>${money(item.price)}</td><td class="price-cell">${money(item.price * item.quantity)}</td></tr>`).join("") || '<tr><td colspan="4">Esta venda não possui itens detalhados.</td></tr>'}</tbody></table></div><div class="sale-detail-total"><span>Total da venda</span><strong>${money(sale.total)}</strong></div>`;
+}
+function openSaleDetails(saleId) {
+  if (!state.sales.some(sale => sale.id === saleId)) return showToast("Não foi possível localizar esta venda.");
+  selectedSaleId = saleId;
+  setView("sale-detail");
+}
+function downloadSalesReport() {
+  const from = $("#sales-date-from").value, to = $("#sales-date-to").value;
+  if (from && to && from > to) return showToast("A data inicial deve ser anterior à data final.");
+  const sales = salesInPeriod(from, to);
+  if (!sales.length) return showToast("Não há vendas neste período para baixar.");
+  const range = from || to ? `${from || "inicio"}_a_${to || "hoje"}` : "todas";
+  const url = URL.createObjectURL(new Blob([salesReportCsv(sales)], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `relatorio-vendas-${range}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function renderProducts() {
   const search = $("#product-search").value.trim().toLocaleLowerCase("pt-BR"), category = $("#category-filter").value;
@@ -440,10 +525,29 @@ function addCustomItem() {
     }
   });
 }
-function refresh() { renderDashboard(); renderProducts(); renderKits(); renderPos(); }
+function refresh() { renderDashboard(); renderProducts(); renderKits(); renderPos(); renderSales(); }
 
 document.querySelectorAll(".nav-link").forEach(link => link.addEventListener("click", () => setView(link.dataset.view)));
 document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setView(button.dataset.go)));
+$("#recent-sales").addEventListener("click", event => {
+  const sale = event.target.closest("[data-sale-detail]");
+  if (sale) openSaleDetails(sale.dataset.saleDetail);
+});
+$("#sales-table-body").addEventListener("click", event => {
+  const sale = event.target.closest("[data-sale-detail]");
+  if (sale) openSaleDetails(sale.dataset.saleDetail);
+});
+document.addEventListener("click", event => {
+  if (event.target.closest("[data-back-sales]")) setView("sales");
+});
+$("#sales-date-from").addEventListener("change", renderSales);
+$("#sales-date-to").addEventListener("change", renderSales);
+$("#clear-sales-dates").addEventListener("click", () => {
+  $("#sales-date-from").value = "";
+  $("#sales-date-to").value = "";
+  renderSales();
+});
+$("#download-sales-report").addEventListener("click", downloadSalesReport);
 $("#add-product-button").addEventListener("click", () => productForm());
 $("#empty-add-product").addEventListener("click", () => productForm());
 $("#add-kit-button").addEventListener("click", () => kitForm());

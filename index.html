@@ -47,6 +47,7 @@
         <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span> Visão geral</button>
         <button class="nav-link" data-view="products"><span class="nav-icon">◇</span> Produtos <span class="nav-count" id="product-count">0</span></button>
         <button class="nav-link" data-view="kits"><span class="nav-icon">▧</span> Kits <span class="nav-count" id="kit-count">0</span></button>
+        <button class="nav-link" data-view="sales"><span class="nav-icon">◷</span> Vendas</button>
         <button class="nav-link" data-view="pos"><span class="nav-icon">▤</span> Ponto de venda</button>
       </nav>
       <div class="sidebar-bottom">
@@ -74,7 +75,7 @@
           <article class="stat-card"><div class="stat-top"><span>Kits montados</span><span class="stat-icon butter">▧</span></div><strong id="total-kits">0</strong><small><span class="stat-neutral">●</span> Prontos para vender</small></article>
         </div>
         <div class="dashboard-grid">
-          <section class="panel sales-panel"><div class="panel-heading"><div><h2>Vendas recentes</h2><p>Acompanhe os últimos pedidos da loja.</p></div><button class="text-button" data-go="pos">Ver ponto de venda <span>→</span></button></div><div id="recent-sales"></div></section>
+          <section class="panel sales-panel"><div class="panel-heading"><div><h2>Vendas recentes</h2><p>Acompanhe os últimos pedidos da loja.</p></div><button class="text-button" data-go="sales">Ver todas as vendas <span>→</span></button></div><div id="recent-sales"></div></section>
           <section class="panel stock-panel"><div class="panel-heading"><div><h2>Estoque baixo</h2><p>Produtos que precisam de atenção.</p></div><span class="tiny-badge" id="stock-badge">0 itens</span></div><div id="low-stock-list"></div></section>
         </div>
         <section class="welcome-note"><div class="note-flower">✳</div><div><strong>Um espaço para tudo o que você vende.</strong><p>Cadastre seus produtos, crie kits especiais e faça suas vendas em um só lugar.</p></div><button class="text-button" data-go="products">Explorar produtos <span>→</span></button></section>
@@ -90,6 +91,28 @@
         <div class="page-heading"><div><div class="eyebrow">COMBINAÇÕES ESPECIAIS</div><h1>Meus kits</h1><p>Monte combinações irresistíveis com produtos e outros kits.</p></div><button class="button button-dark" id="add-kit-button"><span>＋</span> Criar kit</button></div>
         <div class="kit-grid" id="kits-grid"></div>
         <div class="empty-state panel hidden" id="kits-empty"><span class="empty-icon">▧</span><strong>Seu próximo kit começa aqui</strong><p>Combine produtos ou kits já montados para criar novas combinações.</p><button class="button button-dark" id="empty-add-kit">Criar primeiro kit</button></div>
+      </section>
+
+      <section class="view" id="view-sales">
+        <div class="page-heading"><div><div class="eyebrow">HISTÓRICO E RELATÓRIOS</div><h1>Vendas</h1><p>Consulte os pedidos e baixe um relatório detalhado por período.</p></div><button class="button button-dark" id="download-sales-report"><span>↓</span> Baixar relatório</button></div>
+        <section class="panel sales-filter-panel">
+          <div class="sales-filter-bar">
+            <label class="sales-date-field" for="sales-date-from">Data inicial<input id="sales-date-from" type="date"></label>
+            <label class="sales-date-field" for="sales-date-to">Data final<input id="sales-date-to" type="date"></label>
+            <button class="button button-light" id="clear-sales-dates" type="button">Limpar período</button>
+          </div>
+          <p class="sales-range-error hidden" id="sales-range-error" role="alert">A data inicial deve ser anterior à data final.</p>
+        </section>
+        <div class="sales-summary"><article class="stat-card"><span>Vendas no período</span><strong id="sales-count">0 vendas</strong></article><article class="stat-card"><span>Total no período</span><strong id="sales-total">R$ 0,00</strong></article></div>
+        <section class="panel sales-table-panel">
+          <div class="table-scroll"><table class="sales-table" id="sales-table"><thead><tr><th>CLIENTE</th><th>DATA E HORA</th><th>FORMA DE PAGAMENTO</th><th>ITENS</th><th>TOTAL</th></tr></thead><tbody id="sales-table-body"></tbody></table></div>
+          <div class="empty-state hidden" id="sales-list-empty"><span class="empty-icon">◷</span><strong>Nenhuma venda encontrada</strong><p>Não há vendas para o período selecionado.</p></div>
+        </section>
+      </section>
+
+      <section class="view" id="view-sale-detail">
+        <div class="page-heading"><div><div class="eyebrow">DETALHES DO PEDIDO</div><h1 id="sale-detail-heading">Venda</h1></div><button class="button button-outline" data-back-sales>← Voltar às vendas</button></div>
+        <section class="panel sale-details-panel" id="sale-details-content"></section>
       </section>
 
       <section class="view pos-view" id="view-pos">
