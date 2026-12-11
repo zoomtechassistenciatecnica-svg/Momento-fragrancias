@@ -84,7 +84,54 @@ for (const item of [...state.products, ...state.kits]) {
 }
 if (codesMigrated) save();
 const productById = id => state.products.find(product => product.id === id);
-const kitItems = kit => kit.items.map(item => ({ ...item, product: productById(item.productId) })).filter(item => item.product);
+const kitById = id => state.kits.find(kit => kit.id === id);
+const kitItems = kit => (kit.items || []).map(item => item.kitId
+  ? { ...item, kit: kitById(item.kitId) }
+  : { ...item, product: productById(item.productId) })
+  .filter(item => item.kit || item.product);
+function kitContains(kit, targetKitId, visited = new Set()) {
+  if (!kit || visited.has(kit.id)) return false;
+  if (kit.id === targetKitId) return true;
+  visited.add(kit.id);
+  return (kit.items || []).some(item => item.kitId && kitContains(kitById(item.kitId), targetKitId, visited));
+}
+function kitCompositionPriceCents(kit, path = new Set()) {
+  if (!kit || path.has(kit.id)) return null;
+  const nextPath = new Set(path);
+  nextPath.add(kit.id);
+  let total = 0;
+  for (const item of kit.items || []) {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) return null;
+    if (item.kitId) {
+      const nestedPrice = kitCompositionPriceCents(kitById(item.kitId), nextPath);
+      if (nestedPrice === null) return null;
+      total += nestedPrice * item.quantity;
+    } else {
+      const product = productById(item.productId);
+      if (!product) return null;
+      total += Math.round(product.price * 100) * item.quantity;
+    }
+  }
+  return total;
+}
+function addKitRequirements(kit, quantity, required, path = new Set()) {
+  if (!kit) return "um kit removido";
+  if (path.has(kit.id)) return "uma composição circular de kits";
+  const nextPath = new Set(path);
+  nextPath.add(kit.id);
+  for (const item of kit.items || []) {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) return "uma composição inválida de kit";
+    if (item.kitId) {
+      const issue = addKitRequirements(kitById(item.kitId), quantity * item.quantity, required, nextPath);
+      if (issue) return issue;
+    } else if (item.productId) {
+      required.set(item.productId, (required.get(item.productId) || 0) + item.quantity * quantity);
+    } else {
+      return "uma composição incompleta de kit";
+    }
+  }
+  return null;
+}
 const iconFor = category => ({ Perfumes: "♧", Maquiagem: "◉", Sabonetes: "✿", Cuidados: "❋", Acessórios: "✧", Outros: "◇" })[category] || "◇";
 const $ = selector => document.querySelector(selector);
 
@@ -135,9 +182,9 @@ function renderKits() {
   $("#kits-empty").classList.toggle("hidden", state.kits.length > 0);
   $("#kits-grid").classList.toggle("hidden", state.kits.length === 0);
   $("#kits-grid").innerHTML = state.kits.map((kit, index) => {
-    const items = kitItems(kit), emojis = items.slice(0, 3).map(item => `<span class="kit-art-emoji">${item.product.image ? `<img src="${escapeHtml(item.product.image)}" alt="">` : escapeHtml(item.product.emoji || iconFor(item.product.category))}</span>`).join("");
-    const itemText = items.map(item => `${item.quantity}× ${escapeHtml(item.product.name)}`).join("<br>");
-    return `<article class="kit-card"><div class="kit-art kit-art-${index % 3}">${emojis || '<span class="kit-art-emoji">▧</span>'}</div><div class="kit-body"><div class="kit-title-row"><h3>${escapeHtml(kit.name)}</h3><span class="kit-price">${money(kit.price)}</span></div><p>${items.length} ${items.length === 1 ? "produto" : "produtos"} · Código: ${escapeHtml(kit.sku || "—")}</p><div class="kit-items-list">${itemText || "Produtos não disponíveis"}</div><div class="kit-footer"><span>Total dos produtos</span><div class="kit-actions"><button class="icon-button" data-edit-kit="${escapeHtml(kit.id)}" title="Editar kit">✎</button><button class="icon-button danger" data-delete-kit="${escapeHtml(kit.id)}" title="Excluir kit">×</button></div></div></div></article>`;
+    const items = kitItems(kit), emojis = items.slice(0, 3).map(item => `<span class="kit-art-emoji">${item.product ? item.product.image ? `<img src="${escapeHtml(item.product.image)}" alt="">` : escapeHtml(item.product.emoji || iconFor(item.product.category)) : "▧"}</span>`).join("");
+    const itemText = items.map(item => `${item.quantity}× ${escapeHtml(item.product ? item.product.name : `Kit ${item.kit.name}`)}`).join("<br>");
+    return `<article class="kit-card"><div class="kit-art kit-art-${index % 3}">${emojis || '<span class="kit-art-emoji">▧</span>'}</div><div class="kit-body"><div class="kit-title-row"><h3>${escapeHtml(kit.name)}</h3><span class="kit-price">${money(kit.price)}</span></div><p>${items.length} ${items.length === 1 ? "item" : "itens"} · Código: ${escapeHtml(kit.sku || "—")}</p><div class="kit-items-list">${itemText || "Produtos não disponíveis"}</div><div class="kit-footer"><span>Total dos produtos</span><div class="kit-actions"><button class="icon-button" data-edit-kit="${escapeHtml(kit.id)}" title="Editar kit">✎</button><button class="icon-button danger" data-delete-kit="${escapeHtml(kit.id)}" title="Excluir kit">×</button></div></div></div></article>`;
   }).join("");
 }
 function renderPos() {
@@ -258,18 +305,33 @@ function productForm(product = {}) {
 function kitForm(kit = {}) {
   editingKitId = kit.id || null;
   const code = kit.id ? kit.sku : getNextCode();
-  const existing = new Map((kit.items || []).map(item => [item.productId, item.quantity]));
-  const options = state.products.length ? state.products.map(product => `<div class="kit-option"><input id="kit-product-${escapeHtml(product.id)}" type="checkbox" name="kit-product" value="${escapeHtml(product.id)}" ${existing.has(product.id) ? "checked" : ""}><label for="kit-product-${escapeHtml(product.id)}"><strong>${escapeHtml(product.name)}</strong></label><span>${money(product.price)} &nbsp;<input type="number" min="1" step="1" name="qty-${escapeHtml(product.id)}" value="${existing.get(product.id) || 1}" aria-label="Quantidade de ${escapeHtml(product.name)}"></span></div>`).join("") : '<p class="form-help">Cadastre ao menos um produto antes de criar um kit.</p>';
+  const existing = new Map((kit.items || []).map(item => [`${item.kitId ? "kit" : "product"}:${item.kitId || item.productId}`, item.quantity]));
+  const options = [
+    ...state.products.map(product => ({ type: "product", id: product.id, name: product.name, price: product.price })),
+    ...state.kits.filter(candidate => candidate.id !== editingKitId && !kitContains(candidate, editingKitId)).map(candidate => ({ type: "kit", id: candidate.id, name: `Kit ${candidate.name}`, price: candidate.price }))
+  ];
+  const optionMarkup = options.map(option => {
+    const key = `${option.type}:${option.id}`, quantity = existing.get(key) || 1;
+    return `<div class="kit-option"><input id="kit-item-${escapeHtml(key)}" type="checkbox" name="kit-item" value="${escapeHtml(key)}" ${existing.has(key) ? "checked" : ""}><label for="kit-item-${escapeHtml(key)}"><strong>${escapeHtml(option.name)}</strong></label><span>${money(option.price)} &nbsp;<input type="number" min="1" step="1" name="qty-${escapeHtml(key)}" value="${quantity}" aria-label="Quantidade de ${escapeHtml(option.name)}"></span></div>`;
+  }).join("");
+  const optionsMarkup = optionMarkup || '<p class="form-help">Cadastre ao menos um produto ou kit antes de criar uma combinação.</p>';
   openModal({
     eyebrow: kit.id ? "EDITE SUA COMBINAÇÃO" : "NOVA COMBINAÇÃO",
     title: kit.id ? "Editar kit" : "Criar kit",
     submitText: kit.id ? "Salvar alterações" : "Criar kit",
-    content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit Presente Especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit</label><input id="kit-sku" name="sku" maxlength="3" readonly value="${escapeHtml(code)}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos do kit *</label><div class="kit-options">${options}</div></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="kit-name">Nome do kit *</label><input id="kit-name" name="name" required maxlength="70" placeholder="Ex.: Kit Presente Especial" value="${escapeHtml(kit.name || "")}"></div><div class="form-field full"><label for="kit-sku">Código exclusivo do kit</label><input id="kit-sku" name="sku" maxlength="3" readonly value="${escapeHtml(code)}"></div><div class="form-field full"><span class="form-label">Valor total dos produtos selecionados</span><div class="kit-total-preview" id="kit-total-price">R$ 0,00</div><small class="form-help">O valor é atualizado automaticamente conforme os itens e quantidades selecionados.</small></div><div class="form-field full"><label>Produtos e kits da composição *</label><div class="kit-options">${optionsMarkup}</div></div></div>`,
     onSubmit: form => {
       const name = titleCase(form.get("name")), sku = code;
-      const selected = form.getAll("kit-product").map(productId => ({ productId, quantity: Number(form.get(`qty-${productId}`)) }));
-      if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1)) return showToast("Informe o nome, o código e ao menos um produto com quantidade válida.");
-      const priceCents = selected.reduce((total, item) => total + Math.round(productById(item.productId).price * 100) * item.quantity, 0);
+      const selected = [...form.querySelectorAll('input[name="kit-item"]:checked')].map(input => {
+        const [type, id] = input.value.split(":");
+        const item = type === "kit" ? { kitId: id } : { productId: id };
+        return { ...item, quantity: Number(form.get(`qty-${input.value}`)) };
+      });
+      if (!name || !sku || !selected.length || selected.some(item => !Number.isInteger(item.quantity) || item.quantity < 1 || (item.productId && !productById(item.productId)) || (item.kitId && (!kitById(item.kitId) || kitContains(kitById(item.kitId), editingKitId))))) {
+        return showToast("Informe o nome e ao menos um produto ou kit com quantidade válida, sem incluir uma combinação circular.");
+      }
+      const priceCents = kitCompositionPriceCents({ id: editingKitId || "new-kit", items: selected });
+      if (priceCents === null) return showToast("Confira os itens e as quantidades da composição.");
       const price = priceCents / 100;
       const data = { name, sku, price, items: selected };
       if (editingKitId) Object.assign(state.kits.find(item => item.id === editingKitId), data);
@@ -279,17 +341,13 @@ function kitForm(kit = {}) {
   });
   const form = $("#modal-form");
   const updateKitTotal = () => {
-    const selected = [...form.querySelectorAll('input[name="kit-product"]:checked')];
-    let totalCents = 0;
-    for (const checkbox of selected) {
-      const product = productById(checkbox.value), quantity = Number(form.elements.namedItem(`qty-${checkbox.value}`).value);
-      if (!Number.isInteger(quantity) || quantity < 1) {
-        $("#kit-total-price").textContent = "Confira as quantidades";
-        return;
-      }
-      totalCents += Math.round(product.price * 100) * quantity;
-    }
-    $("#kit-total-price").textContent = money(totalCents / 100);
+    const selected = [...form.querySelectorAll('input[name="kit-item"]:checked')].map(input => {
+      const [type, id] = input.value.split(":");
+      const item = type === "kit" ? { kitId: id } : { productId: id };
+      return { ...item, quantity: Number(form.elements.namedItem(`qty-${input.value}`).value) };
+    });
+    const totalCents = kitCompositionPriceCents({ id: editingKitId || "new-kit", items: selected });
+    $("#kit-total-price").textContent = totalCents === null ? "Confira os itens e quantidades" : money(totalCents / 100);
   };
   form.addEventListener("input", updateKitTotal);
   form.addEventListener("change", updateKitTotal);
@@ -308,13 +366,13 @@ function addToCart(kind, id, quantity = 1) {
 }
 function inventoryShortage(items) {
   const required = new Map();
-  items.forEach(item => {
+  for (const item of items) {
     if (item.kind === "product") required.set(item.id, (required.get(item.id) || 0) + item.quantity);
     if (item.kind === "kit") {
-      const kit = state.kits.find(entry => entry.id === item.id);
-      if (kit) kitItems(kit).forEach(part => required.set(part.product.id, (required.get(part.product.id) || 0) + part.quantity * item.quantity));
+      const issue = addKitRequirements(kitById(item.id), item.quantity, required);
+      if (issue) return issue;
     }
-  });
+  }
   for (const [productId, quantity] of required) {
     const product = productById(productId);
     if (!product || product.stock < quantity) return product ? product.name : "um produto removido do catálogo";
@@ -345,12 +403,16 @@ function finishSale() {
     submitText: "Confirmar venda",
     content: `<div class="form-grid"><div class="form-field full"><label for="customer-name">Nome do cliente (opcional)</label><input id="customer-name" name="customer" maxlength="60" placeholder="Ex.: Maria Silva"></div><div class="form-field full"><label for="payment-method">Forma de pagamento *</label><select id="payment-method" name="payment" required>${paymentOptions.map(option => `<option>${option}</option>`).join("")}</select></div><div class="form-field full"><label>Total do pedido</label><strong style="font:600 24px var(--display);padding:4px 0">${money(total)}</strong></div></div>`,
     onSubmit: form => {
+      const currentShortage = inventoryShortage(cart);
+      if (currentShortage) return showToast(`Estoque insuficiente para ${currentShortage}.`);
       const customer = titleCase(form.get("customer")) || "Venda Balcão", payment = String(form.get("payment"));
       const items = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price }));
+      const required = new Map();
       cart.forEach(item => {
-        if (item.kind === "product") productById(item.id).stock -= item.quantity;
-        else if (item.kind === "kit") kitItems(state.kits.find(kit => kit.id === item.id)).forEach(part => { part.product.stock -= part.quantity * item.quantity; });
+        if (item.kind === "product") required.set(item.id, (required.get(item.id) || 0) + item.quantity);
+        else if (item.kind === "kit") addKitRequirements(kitById(item.id), item.quantity, required);
       });
+      for (const [productId, quantity] of required) productById(productId).stock -= quantity;
       state.sales.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), customer, payment, total, items });
       save(); cart = []; closeModal(); refresh(); setView("pos"); renderPos();
       openSuccess(total, customer, payment, items.length);
@@ -413,6 +475,9 @@ $("#kits-grid").addEventListener("click", event => {
   if (edit) kitForm(state.kits.find(kit => kit.id === edit.dataset.editKit));
   if (remove) {
     const kit = state.kits.find(item => item.id === remove.dataset.deleteKit);
+    const usedInKit = state.kits.some(parent => parent.id !== kit.id && parent.items.some(item => item.kitId === kit.id));
+    const inCart = cart.some(item => item.kind === "kit" && item.id === kit.id);
+    if (usedInKit || inCart) return showToast("Remova este kit das combinações e do pedido atual antes de excluí-lo.");
     if (!window.confirm(`Excluir o kit "${kit.name}"?`)) return;
     state.kits = state.kits.filter(item => item.id !== kit.id);
     save(); refresh(); showToast("Kit removido.");
@@ -481,7 +546,7 @@ async function loadDatabaseState() {
     const [productsResult, kitsResult, kitItemsResult, salesResult] = await Promise.all([
       supabaseAuthClient.from("products").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
       supabaseAuthClient.from("kits").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
-      supabaseAuthClient.from("kit_items").select("kit_id,product_id,quantity"),
+      supabaseAuthClient.from("kit_items").select("kit_id,product_id,child_kit_id,quantity"),
       supabaseAuthClient.from("sales").select("*").eq("user_id", user.id).order("sale_date", { ascending: false })
     ]);
     for (const result of [productsResult, kitsResult, kitItemsResult, salesResult]) {
@@ -500,7 +565,9 @@ async function loadDatabaseState() {
     const kitItemsByKit = new Map();
     for (const row of kitItemsResult.data || []) {
       if (!kitItemsByKit.has(row.kit_id)) kitItemsByKit.set(row.kit_id, []);
-      kitItemsByKit.get(row.kit_id).push({ productId: row.product_id, quantity: Number(row.quantity) });
+      kitItemsByKit.get(row.kit_id).push(row.child_kit_id
+        ? { kitId: row.child_kit_id, quantity: Number(row.quantity) }
+        : { productId: row.product_id, quantity: Number(row.quantity) });
     }
     state.kits = (kitsResult.data || []).map(row => ({
       id: row.id,
@@ -576,7 +643,8 @@ async function syncDatabaseState() {
       if (result.error) throw result.error;
       const kitItems = state.kits.flatMap(kit => kit.items.map(item => ({
         kit_id: kit.id,
-        product_id: item.productId,
+        product_id: item.productId || null,
+        child_kit_id: item.kitId || null,
         quantity: item.quantity
       })));
       if (kitItems.length) {

@@ -154,3 +154,4 @@ td{color:#E0CEC3;border-color:#68333D}
 @media(max-width:480px){.login-screen{padding:16px}.login-card{padding:29px 22px 23px}.login-brand{margin-bottom:34px}.login-heading h1{font-size:26px}.logout-button{padding:6px 8px}}
 .user-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .login-brand{display:flex}
+.kit-art-emoji{color:#000}
