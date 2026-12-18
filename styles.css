@@ -179,3 +179,42 @@ td{color:#E0CEC3;border-color:#68333D}
 .sale-detail-total{display:flex;justify-content:flex-end;align-items:center;gap:22px;padding:17px 20px;border-top:1px solid #69333D;color:#D0B9B1;font-size:11px}
 .sale-detail-total strong{color:#FFF3DE;font:600 22px var(--display)}
 @media(max-width:720px){.main-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.sales-summary{gap:9px}.sales-summary .stat-card{padding:12px}.sales-summary .stat-card>strong{font-size:17px}.sales-date-field{flex:1}.sales-date-field input{min-width:0;width:100%}.sales-filter-bar>.button{flex:1}.sale-detail-meta{grid-template-columns:repeat(2,minmax(0,1fr));padding:15px}.sale-detail-total{padding:14px 15px}}
+
+/* Contraste automatico: texto preto em fundos claros e branco em fundos escuros. */
+.search-wrap input,
+.toolbar select,
+.modal select,
+.modal input,
+.modal textarea,
+.login-field input,
+.sales-date-field input,
+.kit-option input[type="number"],
+.qty-control button,
+.button-light,
+.chip.active,
+.item-stock,
+.sale-status,
+.tiny-badge,
+.button-dark,
+.table-panel th,
+.table-panel td {
+  color: #000;
+}
+
+.nav-link,
+.nav-link:hover,
+.button-outline,
+.chip:not(.active),
+.icon-button,
+.modal-close,
+.clear-cart,
+.logout-button,
+.category-pill,
+.sale-link,
+.text-button,
+.cart-line-sub,
+.cart-line-name,
+.qty-control span,
+.button-dark:disabled {
+  color: #fff;
+}
