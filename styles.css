@@ -218,3 +218,10 @@ td{color:#E0CEC3;border-color:#68333D}
 .button-dark:disabled {
   color: #fff;
 }
+
+#view-products .product-cell,
+#view-products .stock-pill,
+#view-products .stock-pill.low,
+#view-products .stock-pill.ok {
+  color: #000;
+}
