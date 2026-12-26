@@ -59,6 +59,10 @@ create table if not exists public.sales (
   created_at timestamptz not null default now()
 );
 
+alter table public.sales add column if not exists subtotal numeric(12,2) not null default 0 check (subtotal >= 0);
+alter table public.sales add column if not exists discount numeric(12,2) not null default 0 check (discount >= 0);
+update public.sales set subtotal = total where subtotal = 0 and total > 0;
+
 alter table public.products enable row level security;
 alter table public.kits enable row level security;
 alter table public.kit_items enable row level security;

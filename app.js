@@ -38,7 +38,7 @@ const setupTextAndMoneyFormatting = form => {
   form.querySelectorAll('input[name="name"], input[name="customer"], #kit-name, #field-name, #custom-name').forEach(input => {
     input.addEventListener("blur", () => { input.value = titleCase(input.value); });
   });
-  form.querySelectorAll('input[name="price"], #field-price, #custom-price').forEach(input => {
+  form.querySelectorAll('input[name="price"], input[name="discount"], #field-price, #custom-price').forEach(input => {
     input.type = "text";
     input.inputMode = "decimal";
     input.placeholder = "0,00";
@@ -185,12 +185,14 @@ function csvCell(value) {
 function salesReportCsv(sales) {
   const rows = [[
     "ID da venda", "Data e hora", "Cliente", "Forma de pagamento", "Item",
-    "Quantidade", "Valor unitário", "Total do item", "Total da venda"
+    "Quantidade", "Valor unitário", "Subtotal do item", "Subtotal da venda", "Desconto", "Total da venda"
   ]];
   for (const sale of sales) {
     const items = sale.items || [];
+    const subtotal = sale.subtotal ?? sale.total;
+    const discount = sale.discount ?? 0;
     if (!items.length) {
-      rows.push([sale.id, new Date(sale.date).toLocaleString("pt-BR"), sale.customer, sale.payment, "", "", "", "", formatMoneyInput(sale.total)]);
+      rows.push([sale.id, new Date(sale.date).toLocaleString("pt-BR"), sale.customer, sale.payment, "", "", "", formatMoneyInput(subtotal), formatMoneyInput(discount), formatMoneyInput(sale.total)]);
       continue;
     }
     items.forEach((item, index) => rows.push([
@@ -202,6 +204,8 @@ function salesReportCsv(sales) {
       item.quantity,
       formatMoneyInput(item.price),
       formatMoneyInput(item.price * item.quantity),
+      index === 0 ? formatMoneyInput(subtotal) : "",
+      index === 0 ? formatMoneyInput(discount) : "",
       index === 0 ? formatMoneyInput(sale.total) : ""
     ]));
   }
@@ -218,7 +222,7 @@ function renderSales() {
   $("#download-sales-report").disabled = invalidRange || sales.length === 0;
   $("#sales-list-empty").classList.toggle("hidden", sales.length > 0);
   $("#sales-table").classList.toggle("hidden", sales.length === 0);
-  $("#sales-table-body").innerHTML = sales.map(sale => `<tr><td><button class="sale-link" type="button" data-sale-detail="${escapeHtml(sale.id)}">${escapeHtml(sale.customer || "Venda balcão")}</button></td><td>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</td><td>${escapeHtml(sale.payment || "—")}</td><td>${(sale.items || []).length} ${(sale.items || []).length === 1 ? "item" : "itens"}</td><td class="price-cell">${money(sale.total)}</td></tr>`).join("");
+  $("#sales-table-body").innerHTML = sales.map(sale => `<tr><td><button class="sale-link" type="button" data-sale-detail="${escapeHtml(sale.id)}">${escapeHtml(sale.customer || "Venda balcão")}</button></td><td>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</td><td>${escapeHtml(sale.payment || "—")}</td><td>${(sale.items || []).length} ${(sale.items || []).length === 1 ? "item" : "itens"}</td><td>${money(sale.discount ?? 0)}</td><td class="price-cell">${money(sale.total)}</td></tr>`).join("");
 }
 function renderSaleDetails(saleId) {
   const sale = state.sales.find(item => item.id === saleId);
@@ -227,8 +231,10 @@ function renderSaleDetails(saleId) {
     return;
   }
   const items = sale.items || [];
+  const subtotal = sale.subtotal ?? sale.total;
+  const discount = sale.discount ?? 0;
   $("#sale-detail-heading").textContent = `Venda #${String(sale.id).slice(-8)}`;
-  $("#sale-details-content").innerHTML = `<div class="sale-detail-meta"><div><span>Cliente</span><strong>${escapeHtml(sale.customer || "Venda balcão")}</strong></div><div><span>Data e hora</span><strong>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR"))}</strong></div><div><span>Pagamento</span><strong>${escapeHtml(sale.payment || "—")}</strong></div><div><span>Status</span><strong>Concluída</strong></div></div><div class="table-scroll"><table class="sale-detail-table"><thead><tr><th>ITEM</th><th>QUANTIDADE</th><th>VALOR UNITÁRIO</th><th>TOTAL</th></tr></thead><tbody>${items.map(item => `<tr><td>${escapeHtml(item.name || "Item")}</td><td>${item.quantity}</td><td>${money(item.price)}</td><td class="price-cell">${money(item.price * item.quantity)}</td></tr>`).join("") || '<tr><td colspan="4">Esta venda não possui itens detalhados.</td></tr>'}</tbody></table></div><div class="sale-detail-total"><span>Total da venda</span><strong>${money(sale.total)}</strong></div>`;
+  $("#sale-details-content").innerHTML = `<div class="sale-detail-meta"><div><span>Cliente</span><strong>${escapeHtml(sale.customer || "Venda balcão")}</strong></div><div><span>Data e hora</span><strong>${escapeHtml(new Date(sale.date).toLocaleString("pt-BR"))}</strong></div><div><span>Pagamento</span><strong>${escapeHtml(sale.payment || "—")}</strong></div><div><span>Status</span><strong>Concluída</strong></div></div><div class="table-scroll"><table class="sale-detail-table"><thead><tr><th>ITEM</th><th>QUANTIDADE</th><th>VALOR UNITÁRIO</th><th>TOTAL</th></tr></thead><tbody>${items.map(item => `<tr><td>${escapeHtml(item.name || "Item")}</td><td>${item.quantity}</td><td>${money(item.price)}</td><td class="price-cell">${money(item.price * item.quantity)}</td></tr>`).join("") || '<tr><td colspan="4">Esta venda não possui itens detalhados.</td></tr>'}</tbody></table></div><div class="sale-detail-totals"><div><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div><span>Desconto</span><strong>− ${money(discount)}</strong></div><div class="sale-detail-total"><span>Total da venda</span><strong>${money(sale.total)}</strong></div></div>`;
 }
 function openSaleDetails(saleId) {
   if (!state.sales.some(sale => sale.id === saleId)) return showToast("Não foi possível localizar esta venda.");
@@ -498,17 +504,21 @@ function finishSale() {
   if (!cart.length) return;
   const shortage = inventoryShortage(cart);
   if (shortage) return showToast(`Estoque insuficiente para ${shortage}.`);
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const paymentOptions = ["Dinheiro", "Pix", "Cartão de débito", "Cartão de crédito"];
   openModal({
     eyebrow: "CONFIRME O PEDIDO",
     title: "Finalizar venda",
     submitText: "Confirmar venda",
-    content: `<div class="form-grid"><div class="form-field full"><label for="customer-name">Nome do cliente (opcional)</label><input id="customer-name" name="customer" maxlength="60" placeholder="Ex.: Maria Silva"></div><div class="form-field full"><label for="payment-method">Forma de pagamento *</label><select id="payment-method" name="payment" required>${paymentOptions.map(option => `<option>${option}</option>`).join("")}</select></div><div class="form-field full"><label>Total do pedido</label><strong style="font:600 24px var(--display);padding:4px 0">${money(total)}</strong></div></div>`,
+    content: `<div class="form-grid"><div class="form-field full"><label for="customer-name">Nome do cliente (opcional)</label><input id="customer-name" name="customer" maxlength="60" placeholder="Ex.: Maria Silva"></div><div class="form-field full"><label for="payment-method">Forma de pagamento *</label><select id="payment-method" name="payment" required>${paymentOptions.map(option => `<option>${option}</option>`).join("")}</select></div><div class="form-field"><label for="sale-discount">Desconto (R$)</label><input id="sale-discount" name="discount" type="text" inputmode="decimal" placeholder="0,00" value="0,00"></div><div class="form-field"><label>Total do pedido</label><strong id="final-sale-total" style="font:600 24px var(--display);padding:4px 0">${money(subtotal)}</strong></div><div class="form-field full"><small class="form-help">Subtotal: ${money(subtotal)} · Desconto não pode ser maior que o subtotal.</small></div></div>`,
     onSubmit: form => {
       const currentShortage = inventoryShortage(cart);
       if (currentShortage) return showToast(`Estoque insuficiente para ${currentShortage}.`);
       const customer = titleCase(form.get("customer")) || "Venda Balcão", payment = String(form.get("payment"));
+      const discount = parseMoneyInput(form.get("discount"));
+      if (!Number.isFinite(discount) || discount < 0) return showToast("Informe um desconto válido.");
+      if (discount > subtotal) return showToast("O desconto não pode ser maior que o subtotal.");
+      const total = Math.round((subtotal - discount) * 100) / 100;
       const items = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price }));
       const required = new Map();
       cart.forEach(item => {
@@ -516,16 +526,22 @@ function finishSale() {
         else if (item.kind === "kit") addKitRequirements(kitById(item.id), item.quantity, required);
       });
       for (const [productId, quantity] of required) productById(productId).stock -= quantity;
-      state.sales.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), customer, payment, total, items });
+      state.sales.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), customer, payment, subtotal, discount, total, items });
       save(); cart = []; closeModal(); refresh(); setView("pos"); renderPos();
-      openSuccess(total, customer, payment, items.length);
+      openSuccess(total, subtotal, discount, customer, payment, items.length);
     }
   });
+  const discountInput = $("#sale-discount");
+  discountInput.addEventListener("input", () => {
+    const discount = parseMoneyInput(discountInput.value);
+    const total = Number.isFinite(discount) ? Math.max(0, subtotal - discount) : subtotal;
+    $("#final-sale-total").textContent = money(total);
+  });
 }
-function openSuccess(total, customer, payment, itemCount) {
+function openSuccess(total, subtotal, discount, customer, payment, itemCount) {
   $("#modal-eyebrow").textContent = "VENDA REGISTRADA";
   $("#modal-title").textContent = "";
-  $("#modal-content").innerHTML = `<div class="sale-success"><div class="success-icon">✓</div><h3>Venda concluída!</h3><p>O pedido foi registrado e o estoque atualizado.</p><div class="success-total">${money(total)}</div><div class="success-details"><strong>Cliente:</strong> ${escapeHtml(customer)}<br><strong>Pagamento:</strong> ${escapeHtml(payment)}<br><strong>Itens:</strong> ${itemCount}</div><div class="success-actions"><button class="button button-dark" id="success-done">Continuar vendendo</button></div></div>`;
+  $("#modal-content").innerHTML = `<div class="sale-success"><div class="success-icon">✓</div><h3>Venda concluída!</h3><p>O pedido foi registrado e o estoque atualizado.</p><div class="success-total">${money(total)}</div><div class="success-details"><strong>Cliente:</strong> ${escapeHtml(customer)}<br><strong>Pagamento:</strong> ${escapeHtml(payment)}<br><strong>Itens:</strong> ${itemCount}<br><strong>Subtotal:</strong> ${money(subtotal)}<br><strong>Desconto:</strong> ${money(discount)}</div><div class="success-actions"><button class="button button-dark" id="success-done">Continuar vendendo</button></div></div>`;
   $("#modal-backdrop").classList.remove("hidden");
   $("#success-done").addEventListener("click", closeModal);
 }
@@ -707,6 +723,8 @@ async function loadDatabaseState() {
       date: row.sale_date,
       customer: titleCase(row.customer),
       payment: row.payment,
+      subtotal: row.subtotal == null ? Number(row.total) : Number(row.subtotal),
+      discount: row.discount == null ? 0 : Number(row.discount),
       total: Number(row.total),
       items: (row.items || []).map(item => ({ ...item, name: titleCase(item.name) }))
     }));
@@ -785,6 +803,8 @@ async function syncDatabaseState() {
         sale_date: sale.date,
         customer: sale.customer,
         payment: sale.payment,
+        subtotal: sale.subtotal ?? sale.total,
+        discount: sale.discount ?? 0,
         total: sale.total,
         items: sale.items
       })));
