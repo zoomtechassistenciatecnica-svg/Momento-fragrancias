@@ -293,7 +293,7 @@ function renderCart() {
   $("#cart-total").textContent = money(total);
   $("#finish-sale").disabled = cart.length === 0;
   $("#cart-empty").classList.toggle("hidden", cart.length > 0);
-  $("#cart-items").innerHTML = cart.map(item => `<div class="cart-line"><span class="cart-line-icon">${item.image ? `<img src="${escapeHtml(item.image)}" alt="">` : escapeHtml(item.emoji)}</span><div><div class="cart-line-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div><div class="cart-line-sub">${money(item.price)} cada</div></div><div class="cart-line-right"><div class="cart-line-price">${money(item.price * item.quantity)}</div><div class="qty-control"><button data-cart-qty="${escapeHtml(item.key)}" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>${item.quantity}</span><button data-cart-qty="${escapeHtml(item.key)}" data-delta="1" aria-label="Aumentar quantidade">+</button></div></div></div>`).join("");
+  $("#cart-items").innerHTML = cart.map(item => `<div class="cart-line"><span class="cart-line-icon">${item.image ? `<img src="${escapeHtml(item.image)}" alt="">` : escapeHtml(item.emoji)}</span><div><div class="cart-line-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div><div class="cart-line-sub">${money(item.price)} cada</div></div><div class="cart-line-right"><div class="cart-line-price">${money(item.price * item.quantity)}</div><div class="qty-control"><button data-cart-qty="${escapeHtml(item.key)}" data-delta="-1" aria-label="Diminuir quantidade">−</button><input class="qty-input" type="number" min="1" step="1" value="${item.quantity}" data-cart-input="${escapeHtml(item.key)}" aria-label="Quantidade de ${escapeHtml(item.name)}"><button data-cart-qty="${escapeHtml(item.key)}" data-delta="1" aria-label="Aumentar quantidade">+</button></div></div></div>`).join("");
 }
 function openModal({ eyebrow, title, content, onSubmit, submitText = "Salvar" }) {
   $("#modal-eyebrow").textContent = eyebrow;
@@ -476,6 +476,24 @@ function adjustCart(key, delta) {
   } else item.quantity += delta;
   renderCart();
 }
+function setCartQuantity(key, quantity) {
+  const item = cart.find(entry => entry.key === key);
+  if (!item) return;
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    cart = cart.filter(entry => entry.key !== key);
+    renderCart();
+    return;
+  }
+  const nextCart = cart.map(entry => entry.key === key ? { ...entry, quantity } : entry);
+  const shortage = inventoryShortage(nextCart);
+  if (shortage) {
+    showToast(`Estoque insuficiente para ${shortage}.`);
+    renderCart();
+    return;
+  }
+  cart = nextCart;
+  renderCart();
+}
 function finishSale() {
   if (!cart.length) return;
   const shortage = inventoryShortage(cart);
@@ -598,6 +616,10 @@ $("#pos-items").addEventListener("click", event => {
 $("#cart-items").addEventListener("click", event => {
   const button = event.target.closest("[data-cart-qty]");
   if (button) adjustCart(button.dataset.cartQty, Number(button.dataset.delta));
+});
+$("#cart-items").addEventListener("change", event => {
+  const input = event.target.closest("[data-cart-input]");
+  if (input) setCartQuantity(input.dataset.cartInput, Number(input.value));
 });
 
 document.querySelectorAll("#category-filter").forEach(filter => {
